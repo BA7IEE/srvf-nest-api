@@ -5502,6 +5502,9 @@ describe('D7 完结后更正的两审与差额入账', () => {
               session_user='r5_untrusted_caller_login_20261030_q1' AS untrusted,
               current_user='r5_boundary_caller_h7c6' AS shared,
               current_user=session_user AS own,
+              NOT (SELECT prosecdef FROM pg_proc WHERE oid='public.r5_review_completed(text,text,text,text,jsonb)'::regprocedure) AS invoker,
+              has_table_privilege(current_user,'public.r5_review_lookup','SELECT') AS lookup,
+              has_table_privilege(current_user,'public.r5_review_append','INSERT') AS append,
               has_function_privilege(current_user,
                 'public.r5_review_completed(text,text,text,text,jsonb)','EXECUTE') AS callable,
               has_any_column_privilege(current_user,'public."AttendanceCorrectionStep"',
@@ -5515,6 +5518,9 @@ describe('D7 完结后更正的两审与差额入账', () => {
               shared: !reset,
               own: reset,
               callable: isTrusted && reset,
+              invoker: true,
+              lookup: isTrusted && reset,
+              append: isTrusted && reset,
               direct: false,
             },
           ]);
@@ -5529,6 +5535,18 @@ describe('D7 完结后更正的两审与差额入账', () => {
         [trusted, true],
       ] as const) {
         if (!isTrusted || !reset) {
+          await check(
+            client,
+            isTrusted,
+            reset,
+            Prisma.sql`SELECT value FROM public.r5_review_lookup`,
+          );
+          await check(
+            client,
+            isTrusted,
+            reset,
+            Prisma.sql`INSERT INTO public.r5_review_append ("requestVersion") SELECT 0 WHERE false`,
+          );
           for (const op of ['steps', 'append'])
             await check(
               client,
@@ -5538,6 +5556,9 @@ describe('D7 完结后更正的两审与差额入账', () => {
             );
         }
         for (const sql of [
+          Prisma.sql`SELECT "requestVersion" FROM public.r5_review_append LIMIT 0`,
+          Prisma.sql`UPDATE public.r5_review_append SET note='拒绝改写' WHERE false`,
+          Prisma.sql`DELETE FROM public.r5_review_append WHERE false`,
           Prisma.sql`SELECT "requestVersion" FROM public."AttendanceCorrectionStep" LIMIT 0`,
           Prisma.sql`INSERT INTO public."AttendanceCorrectionStep" ("requestVersion") SELECT 0 WHERE false`,
           Prisma.sql`SELECT "memberId" FROM public.member_organization_memberships LIMIT 0`,

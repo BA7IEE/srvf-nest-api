@@ -41,6 +41,7 @@ function fixture(legacy = false) {
     settlementRunId: 'run',
     baseSettlementVersionId: 'base',
     baseClosureRevision: 1,
+    requestTypeCode: 'time',
     requestHash: 'original',
     statusCode: 'pending',
     version: 0,
@@ -112,7 +113,22 @@ function fixture(legacy = false) {
     operationHash: request.requestHash,
   };
   const steps: Array<Record<string, unknown>> = [submission];
+  const days = [
+    { memberId: 'member', ledgerDate: '2026-03-01', credited: '1.20', version: 1 },
+    { memberId: 'member', ledgerDate: '2026-03-02', credited: '0.80', version: 1 },
+  ];
   const tx = {
+    participantServiceSegmentRevision: {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          participationIdentityId: 'person',
+          segmentKey: 'segment',
+          resultCode: 'valid',
+          checkInAt: new Date('2026-03-01T13:00:00Z'),
+          checkOutAt: new Date('2026-03-01T18:00:00Z'),
+        },
+      ]),
+    },
     $executeRawUnsafe: jest.fn(),
     member: { findFirst: jest.fn().mockResolvedValue({ id: 'original-member', status: 'ACTIVE' }) },
     $queryRaw: jest.fn((parts: TemplateStringsArray | Prisma.Sql) => {
@@ -138,6 +154,17 @@ function fixture(legacy = false) {
       if (sql.includes('FROM "CorrectionApplication"')) return [application];
       if (sql.includes('FROM "Member"')) return [{ id: 'original-member' }];
       if (sql.includes('FROM "User"')) return [{ id: 'author' }];
+      if (sql.includes('FROM "ParticipationLedgerEntry" e'))
+        return ['1.20', '0.80'].map((amount, index) => ({
+          id: 'credit-' + index,
+          participationIdentityId: 'person',
+          memberId: 'member',
+          ledgerDate: days[index].ledgerDate,
+          entryTypeCode: 'contribution_credit',
+          recognizedPointsDelta: amount,
+          creditedPointsDelta: amount,
+        }));
+      if (sql.includes('FROM "MemberContributionDayState"')) return days;
       if (sql.includes('AS resolved')) return [{ resolved: 1 }];
       throw new Error('unexpected SQL');
     }),
@@ -149,6 +176,9 @@ function fixture(legacy = false) {
           id: 'result',
           participationIdentityId: 'person',
           resultCode: 'present',
+          calculatedServiceHours: new Prisma.Decimal(5),
+          calculatedContributionPoints: new Prisma.Decimal(2),
+          exceptionFlagsJson: null,
           recognizedServiceHours: new Prisma.Decimal(5),
           recognizedContributionPoints: new Prisma.Decimal(2),
           adjustmentReason: null,
@@ -213,6 +243,7 @@ function fixture(legacy = false) {
   };
   const ledger = { commitBatchWithin: jest.fn().mockResolvedValue({ replayed: true }) };
   const outbox = { enqueueMany: jest.fn() };
+  const source = jest.fn().mockResolvedValue({ changed: true, entries: [] });
   const args = [
     prisma,
     ledger,
@@ -222,7 +253,7 @@ function fixture(legacy = false) {
     {},
     {
       assertComplete: jest.fn(),
-      source: jest.fn().mockResolvedValue({ changed: true, entries: [] }),
+      source,
       rethrowConstraint(error: unknown): never {
         throw error;
       },
@@ -268,6 +299,7 @@ function fixture(legacy = false) {
   const trail = () => readCorrectionSteps(tx as unknown as Prisma.TransactionClient, request);
   return {
     tx,
+    days,
     activity,
     request,
     application,
@@ -278,6 +310,7 @@ function fixture(legacy = false) {
     audit,
     ledger,
     outbox,
+    source,
     steps,
     trail,
   };
@@ -312,6 +345,203 @@ describe('完结后的更正逐级留证', () => {
     expect(f.ledger.commitBatchWithin).not.toHaveBeenCalled();
     expect(f.outbox.enqueueMany).not.toHaveBeenCalled();
   });
+
+  it.each(['time', 'points'])(
+    '完结后 V2 原时长改分即使有审核权也不能按 %s 重提',
+    async (requestTypeCode) => {
+      const f = fixture();
+      await f.review('return', 0, actor, '请核对到离');
+      f.source.mockResolvedValue({ changed: false, entries: [] });
+      const before = structuredClone({ request: f.request, steps: f.steps });
+      await expect(
+        f.service.resubmit(
+          {
+            activityId: 'activity',
+            resubmittedFromRequestId: 'request',
+            participationIdentityId: 'person',
+            requestTypeCode,
+            reason: '只改分',
+            operationKey: 'resubmit',
+            requestHash: 'hash',
+            requestedChangeJson: {
+              schemaVersion: 2,
+              segments: [],
+              timeCorrection: {
+                ...f.request.requestedChangeJson.timeCorrection,
+                items: [{ rootEntryId: 'entry', recognizedSeconds: 18000 }],
+              },
+              results: [
+                {
+                  participationIdentityId: 'person',
+                  resultCode: 'present',
+                  recognizedServiceHours: '5.00',
+                  recognizedContributionPoints: '1.20',
+                  adjustmentReason: '改分',
+                  lateFlag: false,
+                  earlyLeaveFlag: false,
+                },
+              ],
+            },
+          },
+          { ...actor, id: 'author', memberId: 'original-member' },
+          meta,
+          human,
+        ),
+      ).rejects.toMatchObject({ biz: BizCode.CORRECTION_CHANGE_SET_INVALID });
+      expect({ request: f.request, steps: f.steps }).toEqual(before);
+      expect(f.writes.voidRequest).not.toHaveBeenCalled();
+      expect(f.writes.createRequest).not.toHaveBeenCalled();
+      expect(f.ledger.commitBatchWithin).not.toHaveBeenCalled();
+      expect(f.outbox.enqueueMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it('前夜已满，5→7 跨日重拆会少记贡献分，退回重提时保留原单', async () => {
+    const f = fixture();
+    await f.review('return', 0, actor, '请核对到离');
+    // 首日另有 1.80，加上原本的 1.20 已满。延长后首日需记 1.43。
+    f.days[0].credited = '3.00';
+    const before = structuredClone({ request: f.request, steps: f.steps, days: f.days });
+    await expect(
+      f.service.resubmit(
+        {
+          activityId: 'activity',
+          resubmittedFromRequestId: 'request',
+          participationIdentityId: 'person',
+          requestedChangeJson: f.request.requestedChangeJson,
+          requestTypeCode: 'time',
+          operationKey: 'resubmit',
+          requestHash: 'server-derived',
+          reason: '更正实际到离',
+        },
+        { ...actor, id: 'author', memberId: 'original-member' },
+        meta,
+        human,
+      ),
+    ).rejects.toMatchObject({
+      biz: BizCode.CORRECTION_CHANGE_SET_INVALID,
+    });
+    expect({ request: f.request, steps: f.steps, days: f.days }).toEqual(before);
+    expect(f.writes.voidRequest).not.toHaveBeenCalled();
+    expect(f.writes.createRequest).not.toHaveBeenCalled();
+    expect(f.outbox.enqueueMany).not.toHaveBeenCalled();
+  });
+
+  it.each(
+    [
+      { prior: '3.00', original: '2.00', rejected: true },
+      { prior: '2.50', original: '2.00', rejected: true },
+      { prior: '0.00', original: '1.00', rejected: true },
+      { prior: '0.00', original: '2.00', rejected: false },
+    ].flatMap((example) => ['legacy', 'policy_v1'].map((regime) => ({ ...example, regime }))),
+  )(
+    '$regime 北京 00–02 更正为前夜 22–02，前日已有 $prior 分、原实记 $original 分时按日复算，禁止增扣分',
+    async ({ prior, original, rejected, regime }) => {
+      const f = fixture();
+      const segment = {
+        participationIdentityId: 'person',
+        segmentKey: 'segment',
+        revision: 1,
+        resultCode: 'valid',
+        checkInAt: new Date('2026-03-01T16:00:00Z'),
+        checkOutAt: new Date('2026-03-01T18:00:00Z'),
+      };
+      const tx = {
+        participantServiceSegmentRevision: { findMany: jest.fn().mockResolvedValue([segment]) },
+        $queryRaw: jest.fn().mockResolvedValue([
+          { memberId: 'member', ledgerDate: '2026-03-01', credited: prior, version: 1 },
+          // 原核定 2 分却只实记 1 分的情形，次日另有 2 分已占额度。
+          {
+            memberId: 'member',
+            ledgerDate: '2026-03-02',
+            credited: original === '1.00' ? '3.00' : original,
+            version: 2,
+          },
+        ]),
+      } as unknown as Prisma.TransactionClient;
+      const base = {
+        id: 'entry',
+        memberId: 'member',
+        sessionId: 'session',
+        participationIdentityId: 'person',
+        resultRevisionId: 'original',
+        ledgerDate: '2026-03-02',
+        entryTypeCode: 'contribution_credit',
+        serviceHoursDelta: '0.00',
+        recognizedPointsDelta: '2.00',
+        creditedPointsDelta: original,
+        cappedOutPointsDelta: original === '1.00' ? '1.00' : '0.00',
+      };
+      const result = {
+        participationIdentityId: 'person',
+        memberId: 'member',
+        sessionId: 'session',
+        baseResultRevisionId: 'original',
+        baseRevision: 1,
+        resultCode: 'present',
+        lateFlag: false,
+        earlyLeaveFlag: false,
+        exceptionFlagsJson: null,
+        recognizedServiceHours: 4,
+        recognizedContributionPoints: 2,
+        calculatedServiceHours: '4.00',
+        calculatedContributionPoints: '2.00',
+        adjustmentReason: null,
+        newResultRevisionId: 'new',
+      };
+      const changes = {
+        schemaVersion: 3 as const,
+        results: [],
+        segments: [{ ...segment, checkInAt: new Date('2026-03-01T14:00:00Z'), serviceHours: 4 }],
+      };
+      const build = f.service['buildReplacementDayRows'].bind(f.service);
+      const nativeDays =
+        regime === 'policy_v1'
+          ? new Map([
+              [
+                'person',
+                [
+                  {
+                    ledgerDate: new Date('2026-03-01'),
+                    sequenceStartAt: changes.segments[0].checkInAt,
+                    recognizedPoints: '1.00',
+                  },
+                  {
+                    ledgerDate: new Date('2026-03-02'),
+                    sequenceStartAt: segment.checkInAt,
+                    recognizedPoints: '1.00',
+                  },
+                ],
+              ],
+            ])
+          : undefined;
+      const prepared = build(tx, [result], changes, [base], nativeDays, true);
+      if (rejected) {
+        await expect(prepared).rejects.toMatchObject({
+          biz: BizCode.CORRECTION_CHANGE_SET_INVALID,
+        });
+        return;
+      }
+      const { rows, baseline } = await prepared;
+      expect(Object.values(baseline)).toHaveLength(2);
+      expect(rows).toMatchObject([
+        {
+          ledgerDate: '2026-03-01',
+          serviceHours: 2,
+          recognizedPoints: 1,
+          creditedPoints: 1,
+          cappedOutPoints: 0,
+        },
+        {
+          ledgerDate: '2026-03-02',
+          serviceHours: 2,
+          recognizedPoints: 1,
+          creditedPoints: 1,
+          cappedOutPoints: 0,
+        },
+      ]);
+    },
+  );
 
   it('一审仍待审，终审后保留两次意见，分别按原版本重放不再写入', async () => {
     const f = fixture();

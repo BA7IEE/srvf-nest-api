@@ -436,6 +436,7 @@ export class CorrectionTimeAllocationService {
       (change.allocations ?? []).map((row) => [pairKey(row), row] as const),
     );
     const affected = new Set(change.segments.map((row) => row.participationIdentityId));
+    const elapsedDelta = new Map<string, number>();
     const totals = new Map<string, { quantum: number; policy: string; ms: Map<string, bigint> }>();
     const spans: { member: string; start: number; end: number }[] = [];
     const { sourceSegments, baseByKey } = await this.currentSources(tx, { activityId });
@@ -474,10 +475,16 @@ export class CorrectionTimeAllocationService {
           allocation.baseSegmentRevisionId !== source.id ||
           edit.resultCode !== 'valid' ||
           !closedSpanHours(start, end).eq(edit.serviceHours) ||
-          (source.checkInAt.getTime() === start.getTime() &&
-            source.checkOutAt?.getTime() === end.getTime())
+          !source.checkOutAt
         )
           return invalidCorrectionFact();
+        const delta =
+          end.getTime() -
+          start.getTime() -
+          (source.checkOutAt.getTime() - source.checkInAt.getTime());
+        if (!delta) return invalidCorrectionFact();
+        elapsedDelta.set(id, (elapsedDelta.get(id) ?? 0) + delta);
+        const original = slices;
         slices = this.resolveSlices({
           allocation,
           base,
@@ -485,6 +492,24 @@ export class CorrectionTimeAllocationService {
           pending: edit,
           zeroOnly: false,
         });
+        // 时间更正只移动与原到离相接的边界。即使原政策可手工分摊，
+        // 分类、内部切片及未覆盖区间也不能另行重排。
+        const oldStart = source.checkInAt.toISOString();
+        const oldEnd = source.checkOutAt.toISOString();
+        if (
+          slices.length !== original.length ||
+          slices.some((slice, index) => {
+            const prior = original[index];
+            return (
+              slice.categoryCode !== prior.categoryCode ||
+              slice.intervalKindCode !== prior.intervalKindCode ||
+              slice.startAt !==
+                (prior.startAt === oldStart ? start.toISOString() : prior.startAt) ||
+              slice.endAt !== (prior.endAt === oldEnd ? end.toISOString() : prior.endAt)
+            );
+          })
+        )
+          return invalidCorrectionFact();
         requested.delete(key);
       }
       for (const slice of slices) {
@@ -493,7 +518,8 @@ export class CorrectionTimeAllocationService {
       }
       totals.set(id, total);
     }
-    if (requested.size !== 0) return invalidCorrectionFact();
+    if (requested.size !== 0 || [...elapsedDelta.values()].some((delta) => delta === 0))
+      return invalidCorrectionFact();
     spans.sort((a, b) => compareText(a.member, b.member) || a.start - b.start);
     for (let index = 1; index < spans.length; index++) {
       const prior = spans[index - 1];

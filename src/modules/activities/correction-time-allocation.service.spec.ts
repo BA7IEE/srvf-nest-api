@@ -17,7 +17,7 @@ const baseStart = new Date('2026-09-16T08:00:00.000Z');
 const baseEnd = new Date('2026-09-16T09:00:00.000Z');
 const correctedAt = new Date('2026-09-16T10:00:00.000Z');
 
-function fixture() {
+function fixture(manual = false) {
   const definition = {
     defaultCategory: 'volunteer_service',
     roleMappings: [],
@@ -29,7 +29,9 @@ function fixture() {
     },
     rounding: { mode: 'floor', quantumSeconds: 1 },
     evidence: { requiredSources: [], requireManualRecognition: false },
-    manualAdjustment: { enabled: false },
+    manualAdjustment: manual
+      ? { enabled: true, reasonRequired: true, evidenceRequired: false }
+      : { enabled: false },
   };
   const policy = fingerprintTimePolicyVersion({
     schemaVersion: 1,
@@ -248,9 +250,10 @@ describe('完结后 V3 到离来源', () => {
   const check = (
     overrides: Partial<CorrectionChangeSet['segments'][number]> = {},
     neighborDelta = 0,
+    manualCategory?: 'training' | 'volunteer_service',
   ) => {
-    const f = fixture();
-    const change = {
+    const f = fixture(Boolean(manualCategory));
+    const change: CorrectionChangeSet = {
       ...f.changeSet,
       segments: [
         {
@@ -263,6 +266,27 @@ describe('完结后 V3 到离来源', () => {
         },
       ],
     };
+    const [segment] = change.segments;
+    const submitted = manualCategory
+      ? {
+          ...change,
+          allocations: [
+            {
+              ...f.changeSet.allocations![0],
+              recognitionModeCode: 'manual' as const,
+              manualReason: '按现场记录',
+              slices: [
+                {
+                  intervalKindCode: 'service_segment' as const,
+                  categoryCode: manualCategory,
+                  startAt: segment.checkInAt,
+                  endAt: segment.checkOutAt,
+                },
+              ],
+            },
+          ],
+        }
+      : change;
     const entries = [...people.keys()].flatMap((participationIdentityId) =>
       TIME_SETTLEMENT_CATEGORIES.flatMap((categoryCode) => {
         const seconds = categoryCode === 'volunteer_service' ? 3600 : 0;
@@ -279,7 +303,8 @@ describe('完结后 V3 到离来源', () => {
             entryTypeCode: 'credit',
             secondsDelta:
               participationIdentityId === 'identity-a'
-                ? change.segments[0].serviceHours * seconds
+                ? segment.serviceHours *
+                  (categoryCode === (manualCategory ?? 'volunteer_service') ? 3600 : 0)
                 : seconds + neighborDelta,
           },
         ];
@@ -288,13 +313,31 @@ describe('完结后 V3 到离来源', () => {
     return f.service.completedHours(
       f.tx as unknown as Prisma.TransactionClient,
       activityId,
-      change,
+      submitted,
       people,
       entries,
     );
   };
+  it.each([
+    { label: '等长平移', hours: 1, category: undefined },
+    { label: '等长平移且手工改类', hours: 1, category: 'training' as const },
+    { label: '延长同时手工改类', hours: 2, category: 'training' as const },
+  ])('即使政策开放人工分摊也拒绝$label', async ({ hours, category }) => {
+    await expect(
+      check(
+        {
+          checkInAt: baseEnd,
+          checkOutAt: new Date(+baseEnd + hours * 3600000),
+          serviceHours: hours,
+        },
+        0,
+        category,
+      ),
+    ).rejects.toMatchObject({ biz: BizCode.CORRECTION_CHANGE_SET_INVALID });
+  });
   it('有来源、签到签退相隔四小时，只重算目标队员', async () => {
     await expect(check()).resolves.toEqual(new Map([['identity-a', 4]]));
+    await expect(check({}, 0, 'volunteer_service')).resolves.toEqual(new Map([['identity-a', 4]]));
   });
   it.each([
     { label: '两小时填四小时', edit: { checkOutAt: correctedAt } },

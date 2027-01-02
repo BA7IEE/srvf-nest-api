@@ -421,12 +421,12 @@ describe('disposable CI source binding, no database or authentication', () => {
       expect(functions.splice(at, 1)).toStrictEqual([
         {
           signature,
-          owner: executor,
+          owner: 'postgres',
           language: 'plpgsql',
           kind: 'f',
-          definer: true,
-          config: ['search_path=pg_catalog, public, pg_temp'],
-          acl: `{${executor}=X/${executor},${R5_CI_ROLES.trusted}=X/${executor}}`,
+          definer: false,
+          config: ['search_path=pg_catalog, public, pg_temp', 'srvf.review_scope={}'],
+          acl: `{${R5_CI_ROLES.trusted}=X/postgres}`,
           volatility: 'v',
           strict: false,
           leakproof: false,
@@ -437,7 +437,7 @@ describe('disposable CI source binding, no database or authentication', () => {
           argModes: null,
           allArgTypes: null,
           defaults: 'op text, target_id text, login_id text, person_id text, evidence jsonb',
-          bodyHash: '172a6164089e9a1625c3621d73003597b84a0a87305c803a2e183336dadc3e65',
+          bodyHash: 'a5b31fc9f833d0b4e7fd461a5fe472a45703e9acfb01a1945e10e9122a71b0e9',
           sqlBody: null,
         },
       ]);
@@ -445,25 +445,26 @@ describe('disposable CI source binding, no database or authentication', () => {
       // Rebuild the independently pinned 181 input in this realm before editing ACLs.
       const expected = historicalBinding(181)[key];
       expect(expected).toStrictEqual(previous[key]);
+      const anchor = expected.functions.find(
+        (row) => row.signature === 'public.check_correction_step_anchor()',
+      )!;
+      expect(anchor.bodyHash).toBe(
+        'cf4937e9ceac4ae0ce9409505509f29dd02029ef9dbd488cfc9d3c6798415817',
+      );
+      Reflect.set(
+        anchor,
+        'bodyHash',
+        '606fa0e3f5263e6dbece30f0e71f8ef604e33ba98ad8892389e0301152829227',
+      );
       if (key === 'base') {
-        for (const [name, fields] of [
-          ['User', 'id memberId status deletedAt'],
-          [
-            'AttendanceCorrectionRequest',
-            'id version baseClosureRevision statusCode requestHash submittedByUserId reviewedByUserId reviewedAt reviewNote',
-          ],
-        ]) {
-          const table = expected.tables.find((row) => row.name === name) as {
-            name: string;
-            columns: { name: string; acl: string | null }[];
-          };
-          for (const field of fields.split(' ')) {
-            const column = table.columns.find((row) => row.name === field)!;
-            const materializer = name === 'AttendanceCorrectionRequest' && field === 'id';
-            expect(column.acl).toBe(materializer ? '{r5_mat_writer_20261029_q1=w/postgres}' : null);
-            const prefix = materializer ? 'r5_mat_writer_20261029_q1=w/postgres,' : '';
-            column.acl = `{${prefix}${executor}=${field === 'id' ? 'rw' : 'r'}/postgres}`;
-          }
+        const table = expected.tables.find((row) => row.name === 'User') as {
+          name: string;
+          columns: { name: string; acl: string | null }[];
+        };
+        for (const field of ['id', 'memberId', 'status', 'deletedAt']) {
+          const column = table.columns.find((row) => row.name === field)!;
+          expect(column.acl).toBeNull();
+          column.acl = `{${executor}=${field === 'id' ? 'rw' : 'r'}/postgres}`;
         }
       }
       expect({ ...current[key], functions }).toStrictEqual(expected);

@@ -22,29 +22,26 @@ roles = ['r5_boundary_owner_h7c6', 'r5_boundary_caller_h7c6', 'r5_mat_writer_202
          'r5_human_queue_login_20261030_q1', 'r5_untrusted_caller_login_20261030_q1']
 executor = 'r5_review_executor_20270101'
 migration_root = repo/'prisma/migrations'
-optional_migration = '20270101133500_activity_initiation_mode'
-optional_sql = (migration_root/optional_migration/'migration.sql').read_bytes().decode('utf8') if (migration_root/optional_migration/'migration.sql').is_file() else 'CREATE TYPE "ActivityInitiationMode" AS ENUM (\'A\', \'B\');\n\nALTER TABLE "Organization" ADD COLUMN "activityInitiationMode" "ActivityInitiationMode";\n'
-assert hashlib.sha256(optional_sql.encode('utf8')).hexdigest() == 'ca0c41fd98023ebe2d7c9cd1ba84394d7ed0cf5aea6d3631bf8965acad9c2f09'
-migration_names = sorted(p.name for p in migration_root.iterdir() if p.is_dir() and p.name != optional_migration)
+optional_migration = '20990101120000_unreviewed'
+optional_sql = 'SELECT 42;\n'
+migration_names = sorted(p.name for p in migration_root.iterdir() if p.is_dir())
 assert len(migration_names) == 182
 assert migration_names[-2:] == ['20270101031800_completed_correction_steps',
                                 '20270101031900_trusted_correction_review']
 migration_sql = {name: (migration_root/name/'migration.sql').read_bytes().decode('utf8') for name in migration_names}
 sources_182 = [{'name': name, 'sha256': hashlib.sha256(migration_sql[name].encode('utf8')).hexdigest()} for name in migration_names]
-assert hashlib.sha256(json.dumps(sources_182, sort_keys=True, separators=(',',':')).encode()).hexdigest() == '7735ed4e74987c9bc38fe96fd78949eda84f572645f32637d1c1a67a1607feb1'
+assert hashlib.sha256(json.dumps(sources_182, sort_keys=True, separators=(',',':')).encode()).hexdigest() == 'a0ce87787d753a793ae6017f04300aeae94ad336bb080a6d76188fc7295abacd'
 parts_182 = ['\\echo ' + name + '\n' + migration_sql[name] for name in migration_names]
 part_183 = '\\echo ' + optional_migration + '\n' + optional_sql
 parts_183 = parts_182 + [part_183]
 install_182 = '\n'.join(parts_182)
 install_183 = install_182 + '\n' + part_183
 sources_183 = sources_182 + [{'name': optional_migration, 'sha256': hashlib.sha256(optional_sql.encode('utf8')).hexdigest()}]
-assert hashlib.sha256(json.dumps(sources_183, sort_keys=True, separators=(',',':')).encode()).hexdigest() == 'c3ba9dcf9b5a0c522478e8036d40ced4f80eb57f2c7df1271d85a9509e14056b'
 install = install_182
 definitions = [n for n in tree.body if
     (isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
      and n.targets[0].id in ('DB', 'ROLES', 'REVIEW_EXECUTOR', 'REVIEW_MIGRATION',
-         'REVIEW_MIGRATION_SHA256', 'REVIEW_APPENDED_MIGRATION',
-         'REVIEW_APPENDED_MIGRATION_SHA256', 'REVIEW_INSTALL_SOURCE_DIGESTS')) or
+         'REVIEW_MIGRATION_SHA256', 'REVIEW_INSTALL_SOURCE_DIGESTS')) or
     (isinstance(n, ast.FunctionDef) and n.name in
      ('clean', 'fixture_identity', 'provision_review_executor', 'verify_review_install'))]
 driver, = [n for n in tree.body if isinstance(n, ast.Try)]
@@ -69,8 +66,19 @@ for grants, table in re.findall(r'GRANT (SELECT [^;]+?) ON public\.("?[\w]+"?) T
                                 ' '.join(install.split())):
     for kind, fields in re.findall(r'(SELECT|UPDATE|INSERT) \(([^)]+)\)', grants):
         columns.extend([table.strip('"'), col.strip(' "'), kind, True] for col in fields.split(','))
+review_sql = migration_sql[migration_names[-1]]
+assert not re.search(r'SECURITY\s+DEFINER', review_sql, re.I)
+assert len(columns) == 52 and not any(table == 'AttendanceCorrectionRequest' for table, *_ in columns)
+assert len(re.findall(r'^\s*GRANT ', review_sql, re.M)) == 8
+assert re.findall(r'^\s*GRANT (.*) TO '+roles[3]+r';', review_sql, re.M) == [
+    'SELECT ON public.r5_review_lookup', 'INSERT ON public.r5_review_append',
+    'EXECUTE ON FUNCTION public.r5_review_completed(text,text,text,text,jsonb)']
+assert 'WITH LOCAL CHECK OPTION' in review_sql
+assert 'FOR UPDATE OF q' in review_sql
 access = dict(confined=True, clients=True, columns=columns,
-              execute=[[20103, oid, 'EXECUTE', False], [oid, oid, 'EXECUTE', False]])
+              views=[['r5_review_append', 20103, oid, 'INSERT', False],
+                     ['r5_review_lookup', 20103, oid, 'SELECT', False]],
+              execute=[[20103, 10, 'EXECUTE', False]])
 
 class Fixture(unittest.TestCase):
     def setUp(self):
@@ -143,7 +151,7 @@ class Fixture(unittest.TestCase):
 
     def test_both_shards_keep_original_identity_and_seal_executor(self):
         self.assertEqual(self.scope['ROLES'], roles)
-        self.assertEqual(len(columns), 62)
+        self.assertEqual(len(columns), 52)
         for shard in ('d7', 'remaining'):
             with self.subTest(shard=shard):
                 self.reset_fixture()
@@ -214,13 +222,17 @@ class Fixture(unittest.TestCase):
         self.assertIn('pg_shdepend', self.sql['executor-empty'])
 
     def test_reject_extra_owner_effective_rights_missing_grants_and_delegation(self):
-        for error in ('owner', 'clients', 'missing', 'extra', 'delegate', 'public', 'caller', 'untrusted'):
+        for error in ('owner', 'clients', 'missing', 'extra', 'view-alter', 'view-delete', 'view-public', 'executor', 'delegate', 'public', 'caller', 'untrusted'):
             self.reset_fixture()
             row = self.rows['installed-executor-access']
             if error == 'owner': row['confined'] = False
             if error == 'clients': row['clients'] = False
             if error == 'missing': row['columns'].pop()
             if error == 'extra': row['columns'].append(['AttendanceCorrectionStep','note','UPDATE',True])
+            if error == 'view-alter': row['views'][0][3] = 'UPDATE'
+            if error == 'view-delete': row['views'].pop()
+            if error == 'view-public': row['views'][0][1] = 0
+            if error == 'executor': row['execute'].append([oid, 10, 'EXECUTE', False])
             if error == 'delegate': row['columns'][0][-1] = False
             if error in ('public', 'caller', 'untrusted'):
                 row['execute'].append([{'public':0, 'caller':20101, 'untrusted':20104}[error], oid, 'EXECUTE', False])
@@ -296,37 +308,33 @@ class Fixture(unittest.TestCase):
         self.assertEqual(result['error']['safeReason'], 'FIXTURE_IDENTITY_CHANGED')
         self.assertEqual(result['cleanup']['status'], 'UNKNOWN_REQUIRES_INSPECTION_NO_REPLAY')
 
-    def test_accepts_only_exact_reviewed_182_and_appended_183_install(self):
+    def test_accepts_only_exact_reviewed_182_install(self):
         self.assertEqual(self.scope['REVIEW_MIGRATION'], '20270101031900_trusted_correction_review')
         self.assertEqual(self.scope['REVIEW_MIGRATION_SHA256'],
-                         '385d8991883f3435edcfd57a295fa2968c6175c452fbfb38a7c9ee3dc43add09')
-        self.assertEqual(self.scope['REVIEW_APPENDED_MIGRATION'], optional_migration)
-        self.assertEqual(self.scope['REVIEW_APPENDED_MIGRATION_SHA256'],
-                         'ca0c41fd98023ebe2d7c9cd1ba84394d7ed0cf5aea6d3631bf8965acad9c2f09')
-        for label, source_install, expected_sources in [
-                ('182', install_182, sources_182), ('183', install_183, sources_183)]:
-            for shard in ('d7', 'remaining'):
-                with self.subTest(label=label, shard=shard):
-                    self.reset_fixture()
-                    self.scope['args'].regression_shard = shard
-                    self.scope['verified_migration_sources'] = (
-                        lambda _, value=expected_sources: copy.deepcopy(value))
-                    self.scope['migration_install_sql'] = lambda _, value=source_install: value
-                    exec(setup, self.scope)
-                    self.assertEqual(self.saved['REVIEW-EXECUTOR.json'],
-                                     dict(name=executor, oid=oid, initiallyEmpty=True))
-                    self.assertEqual(self.writes, ['CREATE ROLE '+executor+' NOLOGIN NOINHERIT '
-                        'NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS '
-                        'PASSWORD NULL;', source_install])
-                    self.assertEqual(self.calls[-4:], ['REVIEW-EXECUTOR.json', 'install-migrations',
-                        'installed-identity', 'installed-executor-access'])
-                    exec(close, self.scope)
-                    self.assertTrue(self.scope['cleanup']['sealed']['reviewVerified'])
-                    self.assertEqual(self.scope['cleanup']['status'], 'PASS')
+                         'c8590597a13a0a1fd57b2ecdf8e8d762dfbbc49473a3833f87dd9e5576d85773')
+        source_install, expected_sources = install_182, sources_182
+        for shard in ('d7', 'remaining'):
+            with self.subTest(shard=shard):
+                self.reset_fixture()
+                self.scope['args'].regression_shard = shard
+                self.scope['verified_migration_sources'] = (
+                    lambda _, value=expected_sources: copy.deepcopy(value))
+                self.scope['migration_install_sql'] = lambda _, value=source_install: value
+                exec(setup, self.scope)
+                self.assertEqual(self.saved['REVIEW-EXECUTOR.json'],
+                                 dict(name=executor, oid=oid, initiallyEmpty=True))
+                self.assertEqual(self.writes, ['CREATE ROLE '+executor+' NOLOGIN NOINHERIT '
+                    'NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS '
+                    'PASSWORD NULL;', source_install])
+                self.assertEqual(self.calls[-4:], ['REVIEW-EXECUTOR.json', 'install-migrations',
+                    'installed-identity', 'installed-executor-access'])
+                exec(close, self.scope)
+                self.assertTrue(self.scope['cleanup']['sealed']['reviewVerified'])
+                self.assertEqual(self.scope['cleanup']['status'], 'PASS')
 
     def test_rejects_non_exact_or_forged_install_sources_before_create(self):
         tampered_182 = parts_182[-1].replace('COMMIT;\n', 'COMMIT; \n', 1)
-        tampered_183 = part_183.replace("ENUM ('A', 'B')", "ENUM ('A', 'B') ", 1)
+        tampered_183 = part_183.replace('42','43',1)
         forged_marker = parts_182[-1].replace('\\echo ', '\\echo  ', 1)
         cases = {
             'missing': '\n'.join(parts_182[:-2] + parts_182[-1:]),
@@ -338,7 +346,7 @@ class Fixture(unittest.TestCase):
             'extra-between': install_182.replace('\n' + parts_182[1], '\nSELECT 1;\n' + parts_182[1], 1),
             'extra-suffix': install_182 + '\nSELECT 1;',
             'arbitrary-tail': install_182 + '\n\\echo 20270101140000_unreviewed\nSELECT 1;\n',
-            'renamed-tail': install_183.replace(optional_migration, '20270101133600_unreviewed', 1),
+            'renamed-tail': install_183.replace(optional_migration, '20990101130000_unreviewed', 1),
             'forged-marker': '\n'.join(parts_182[:-1] + [forged_marker]),
             'forged-inside-sql': install_183.replace(parts_182[0],
                 parts_182[0] + '\n\\echo ' + optional_migration + '\n', 1),
@@ -355,15 +363,19 @@ class Fixture(unittest.TestCase):
                 self.assertEqual(self.calls, ['identity', 'IDENTITY.json'])
                 self.assertEqual(self.writes, [])
 
-    def test_verified_183_source_rejects_manifest_missing_last_segment_and_join(self):
-        # Exactly the audited omission: remove the entire final echo segment
-        # together with the newline joining it to the previous 182 sources.
+    def test_unapproved_tail_and_truncated_reviewed_source_are_both_rejected(self):
+        # The reviewed 182nd source cannot be omitted, even with its joining newline.
+        self.scope['migration_install_sql'] = lambda _: '\n'.join(parts_182[:-1])
+        with self.assertRaisesRegex(RuntimeError, '^REVIEW_INSTALL_SOURCE_REJECTED$'):
+            exec(setup, self.scope)
+        self.assertEqual(self.writes, [])
         truncated_183 = install_183.replace('\n' + part_183, '')
         self.assertEqual(truncated_183, install_182)
         cases = {
+            'unapproved-extra': install_183,
             'entire-last-segment-and-join': truncated_183,
             'reordered': '\n'.join(parts_183[:-2] + [parts_183[-1], parts_183[-2]]),
-            'tampered': install_183.replace(part_183, part_183.replace('A', 'C', 1)),
+            'tampered': install_183.replace(part_183, part_183.replace('42', '44', 1)),
             'extra-suffix': install_183 + '\nSELECT 1;',
             'extra-between': install_183.replace('\n' + parts_183[1],
                 '\nSELECT 1;\n' + parts_183[1], 1),

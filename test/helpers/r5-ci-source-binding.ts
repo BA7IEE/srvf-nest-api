@@ -197,15 +197,21 @@ function trustedReviewSource(checkout: string, source: MigrationSource) {
   const bytes = readFileSync(resolve(checkout, 'prisma/migrations', source.name, 'migration.sql'));
   if (sha(bytes) !== source.sha256) throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
   const parts = bytes.toString('utf8').split('$review$');
-  if (parts.length !== 3 || !parts[1]) throw new Error('R5_CI_REVIEW_SOURCE_SHAPE');
+  const anchors = bytes.toString('utf8').split('$anchor$');
+  if (parts.length !== 3 || !parts[1] || anchors.length !== 3 || !anchors[1])
+    throw new Error('R5_CI_REVIEW_SOURCE_SHAPE');
+  return { anchorHash: sha(anchors[1]), routine: reviewInvoker(sha(parts[1])) };
+}
+
+function reviewInvoker(bodyHash: string) {
   return {
     signature: 'public.r5_review_completed(text,text,text,text,jsonb)',
-    owner: reviewExecutor,
+    owner: 'postgres',
     language: 'plpgsql',
     kind: 'f',
-    definer: true,
-    config: ['search_path=pg_catalog, public, pg_temp'],
-    acl: `{${reviewExecutor}=X/${reviewExecutor},${R5_CI_ROLES.trusted}=X/${reviewExecutor}}`,
+    definer: false,
+    config: ['search_path=pg_catalog, public, pg_temp', 'srvf.review_scope={}'],
+    acl: `{${R5_CI_ROLES.trusted}=X/postgres}`,
     volatility: 'v',
     strict: false,
     leakproof: false,
@@ -216,41 +222,19 @@ function trustedReviewSource(checkout: string, source: MigrationSource) {
     argModes: null,
     allArgTypes: null,
     defaults: 'op text, target_id text, login_id text, person_id text, evidence jsonb',
-    bodyHash: sha(parts[1]),
+    bodyHash,
     sqlBody: null,
   };
 }
 
-// Only User and AttendanceCorrectionRequest occur in the frozen relation list.
-// Preserve the existing materializer's per-column grant, including its position.
+// 申请锚点复用队列原有权限，封存身份只为账号行锁读取四列。
 function projectReviewColumns(tables: SourceTable[]) {
-  for (const [name, fields] of [
-    ['User', ['id', 'memberId', 'status', 'deletedAt']],
-    [
-      'AttendanceCorrectionRequest',
-      [
-        'id',
-        'version',
-        'baseClosureRevision',
-        'statusCode',
-        'requestHash',
-        'submittedByUserId',
-        'reviewedByUserId',
-        'reviewedAt',
-        'reviewNote',
-      ],
-    ],
-  ] as const) {
-    const table = tables.find((row) => row.name === name);
-    if (table?.owner !== 'postgres') throw new Error('R5_CI_REVIEW_SOURCE_TABLE');
-    for (const field of fields) {
-      const column = table.columns.find((row) => row.name === field);
-      const prior = name === 'AttendanceCorrectionRequest' && field === 'id';
-      const previous = prior ? `{${R5_CI_ROLES.writer}=w/postgres}` : null;
-      if (!column || column.acl !== previous) throw new Error('R5_CI_REVIEW_SOURCE_COLUMN');
-      const prefix = previous ? previous.slice(0, -1) + ',' : '{';
-      column.acl = `${prefix}${reviewExecutor}=${field === 'id' ? 'rw' : 'r'}/postgres}`;
-    }
+  const table = tables.find((row) => row.name === 'User');
+  if (table?.owner !== 'postgres') throw new Error('R5_CI_REVIEW_SOURCE_TABLE');
+  for (const field of ['id', 'memberId', 'status', 'deletedAt']) {
+    const column = table.columns.find((row) => row.name === field);
+    if (!column || column.acl !== null) throw new Error('R5_CI_REVIEW_SOURCE_COLUMN');
+    column.acl = `{${reviewExecutor}=${field === 'id' ? 'rw' : 'r'}/postgres}`;
   }
 }
 
@@ -879,10 +863,20 @@ function compileBinding(
       if (
         at < 1 ||
         withOrdinary[at - 1].signature !== 'public.r5_correction_seal_phase(text,text)' ||
-        withOrdinary.some((row) => row.signature === review.signature)
+        withOrdinary.some((row) => row.signature === review.routine.signature)
       )
         throw new Error('R5_CI_REVIEW_CATALOG_SOURCE_SHAPE');
-      withOrdinary.splice(at, 0, review);
+      const index = withOrdinary.findIndex(
+        (row) => row.signature === 'public.check_correction_step_anchor()',
+      );
+      const anchor = withOrdinary[index];
+      if (
+        !anchor ||
+        anchor.bodyHash !== 'cf4937e9ceac4ae0ce9409505509f29dd02029ef9dbd488cfc9d3c6798415817'
+      )
+        throw new Error('R5_CI_CORRECTION_STEP_CATALOG_SOURCE_SHAPE');
+      withOrdinary[index] = { ...anchor, bodyHash: review.anchorHash };
+      withOrdinary.splice(at, 0, review.routine);
     }
     const milestoneAt = withOrdinary.findIndex(
       (row) => row.signature === 'public.tp_identity_guard_fn()',

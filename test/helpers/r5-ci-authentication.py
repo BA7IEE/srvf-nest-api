@@ -26,12 +26,9 @@ ROLES = ['r5_boundary_owner_h7c6', 'r5_boundary_caller_h7c6', 'r5_mat_writer_202
          'r5_human_queue_login_20261030_q1', 'r5_untrusted_caller_login_20261030_q1']
 REVIEW_EXECUTOR = 'r5_review_executor_20270101'
 REVIEW_MIGRATION = '20270101031900_trusted_correction_review'
-REVIEW_MIGRATION_SHA256 = '385d8991883f3435edcfd57a295fa2968c6175c452fbfb38a7c9ee3dc43add09'
-REVIEW_APPENDED_MIGRATION = '20270101133500_activity_initiation_mode'
-REVIEW_APPENDED_MIGRATION_SHA256 = 'ca0c41fd98023ebe2d7c9cd1ba84394d7ed0cf5aea6d3631bf8965acad9c2f09'
+REVIEW_MIGRATION_SHA256 = 'c8590597a13a0a1fd57b2ecdf8e8d762dfbbc49473a3833f87dd9e5576d85773'
 REVIEW_INSTALL_SOURCE_DIGESTS = {
-    '7735ed4e74987c9bc38fe96fd78949eda84f572645f32637d1c1a67a1607feb1': 182,
-    'c3ba9dcf9b5a0c522478e8036d40ced4f80eb57f2c7df1271d85a9509e14056b': 183,
+    'a0ce87787d753a793ae6017f04300aeae94ad336bb080a6d76188fc7295abacd': 182,
 }
 DOCKER = ['docker', '--host=unix:///var/run/docker.sock']
 # The original combined 3.5GiB fixture ceiling is unchanged. PG now has room
@@ -237,7 +234,7 @@ def provision_review_executor(identity: dict, install: str, expected_sources: li
     # Independently determine the expected manifest from that verified checkout
     # source, never from the manifest under test, then parse each echo boundary
     # and pin its raw bytes, directory, order and whole concatenation to the
-    # exact reviewed 182 or 183 sources.
+    # exact reviewed 182 sources.
     if (env.get('GITHUB_ACTIONS') != 'true' or not args.regressions
             or args.regression_shard not in ('d7', 'remaining')):
         raise RuntimeError('REVIEW_FIXTURE_SCOPE_REJECTED')
@@ -256,10 +253,7 @@ def provision_review_executor(identity: dict, install: str, expected_sources: li
     expected_count = REVIEW_INSTALL_SOURCE_DIGESTS.get(expected_digest)
     if expected_count is None or len(expected_sources) != expected_count:
         raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
-    if (expected_sources[181] != {'name': REVIEW_MIGRATION, 'sha256': REVIEW_MIGRATION_SHA256}
-            or (expected_count == 183 and expected_sources[182] != {
-                'name': REVIEW_APPENDED_MIGRATION,
-                'sha256': REVIEW_APPENDED_MIGRATION_SHA256})):
+    if expected_sources[-1] != {'name': REVIEW_MIGRATION, 'sha256': REVIEW_MIGRATION_SHA256}:
         raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
     matches = list(re.finditer(r'(?m)^\\echo ([0-9]{14}_[a-z0-9_]+)\n', install))
     if not matches or matches[0].start() != 0:
@@ -315,23 +309,35 @@ def verify_review_install(identity: dict, executor_oid: int, *, cleanup=False) -
     # compiled catalogs and authenticated P/U transactions remain mandatory.
     actual = query(f"""
         WITH r AS (SELECT oid FROM pg_roles WHERE rolname = '{REVIEW_EXECUTOR}'),
+        v AS (SELECT oid, relowner, relname, relacl, reloptions FROM pg_class
+              WHERE relnamespace = 'public'::regnamespace AND relkind='v'
+              AND relname IN ('r5_review_lookup','r5_review_append')),
         f AS (SELECT oid, proowner, prosecdef, proacl FROM pg_proc WHERE oid =
               'public.r5_review_completed(text,text,text,text,jsonb)'::regprocedure)
         SELECT jsonb_build_object(
-          'confined', r.oid = {executor_oid} AND f.proowner = r.oid AND f.prosecdef
+          'confined', r.oid = {executor_oid} AND f.proowner = 10 AND NOT f.prosecdef
+            AND NOT has_function_privilege(r.oid,f.oid,'EXECUTE')
+            AND (SELECT count(*) FROM v WHERE relowner=r.oid)=2
+            AND NOT EXISTS (SELECT FROM v JOIN pg_attribute a ON a.attrelid=v.oid
+                WHERE a.attnum>0 AND (a.attisdropped OR a.attacl IS NOT NULL))
+            AND NOT EXISTS (SELECT FROM v WHERE NOT coalesce(reloptions @> ARRAY['security_barrier=true'],false)
+                OR (relname='r5_review_append' AND NOT coalesce(reloptions @> ARRAY['check_option=local'],false)))
             AND NOT has_schema_privilege(r.oid, 'public', 'CREATE')
             AND has_schema_privilege(r.oid, 'public', 'USAGE')
             AND NOT EXISTS (
               SELECT FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass
               AND d.refobjid = r.oid AND NOT (
                 d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND (
-                  (d.deptype = 'o' AND d.classid = 'pg_proc'::regclass AND d.objid = f.oid
+                  (d.deptype = 'o' AND d.classid = 'pg_class'::regclass AND d.objid IN (SELECT oid FROM v)
                    AND d.objsubid = 0) OR
                   (d.deptype = 'a' AND d.classid = 'pg_class'::regclass AND d.objsubid > 0))))
             AND NOT EXISTS (
               SELECT FROM pg_class t WHERE t.relnamespace = 'public'::regnamespace
               AND t.relkind IN ('r','v','m','p','f')
               AND has_table_privilege(r.oid, t.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')),
+          'views', (SELECT jsonb_agg(jsonb_build_array(v.relname, g.grantee::bigint, g.grantor::bigint,
+                        g.privilege_type, g.is_grantable) ORDER BY v.relname)
+                    FROM v CROSS JOIN LATERAL aclexplode(v.relacl) g),
           'execute', (SELECT jsonb_agg(jsonb_build_array(g.grantee::bigint, g.grantor::bigint,
                          g.privilege_type, g.is_grantable) ORDER BY g.grantee)
                       FROM aclexplode(f.proacl) g),
@@ -358,21 +364,22 @@ def verify_review_install(identity: dict, executor_oid: int, *, cleanup=False) -
         'User': 'id memberId status deletedAt',
         'Organization': 'id status deletedAt',
         'member_organization_memberships': 'memberId organizationId membershipType status deletedAt startedAt endedAt',
-        'AttendanceCorrectionRequest': 'id version baseClosureRevision statusCode requestHash '
-                                       'submittedByUserId reviewedByUserId reviewedAt reviewNote',
         'AttendanceCorrectionStep': 'correctionRequestId baseSettlementVersionId activityId settlementRunId '
                                     'baseClosureRevision requestVersion previousVersion previousAction stageCode '
                                     'actionCode runStatus actorUserId actorMemberId operationHash note createdAt',
     }
     columns = [[table, col, 'SELECT', True] for table, fields in reads.items() for col in fields.split()]
     columns += [[table, 'id', 'UPDATE', True] for table in
-                ('Member', 'User', 'Organization', 'AttendanceCorrectionRequest')]
+                ('Member', 'User', 'Organization')]
     columns += [['AttendanceCorrectionStep', col, 'INSERT', True]
                 for col in reads['AttendanceCorrectionStep'].split()]
-    execute = [[oid, executor_oid, 'EXECUTE', False]
-               for oid in sorted((executor_oid, identity['roles'][ROLES[3]]))]
+    queue_oid = identity['roles'][ROLES[3]]
+    execute = [[queue_oid, 10, 'EXECUTE', False]]
+    views = [['r5_review_append', queue_oid, executor_oid, 'INSERT', False],
+             ['r5_review_lookup', queue_oid, executor_oid, 'SELECT', False]]
     if (actual['confined'] is not True or actual['clients'] is not True
-            or actual['execute'] != execute or sorted(actual['columns'] or []) != sorted(columns)):
+            or actual['views'] != views or actual['execute'] != execute
+            or sorted(actual['columns'] or []) != sorted(columns)):
         raise RuntimeError('REVIEW_EXECUTOR_SCOPE_REJECTED')
 
 

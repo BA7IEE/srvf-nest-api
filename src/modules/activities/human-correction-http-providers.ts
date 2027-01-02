@@ -89,7 +89,8 @@ export class HumanCorrectionHttpBoundary implements OnModuleInit {
               OR r.rolname='r5_review_executor_20270101'
               OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc f WHERE f.pronamespace='public'::regnamespace
                 AND f.proname='r5_review_completed' AND pg_catalog.has_function_privilege(r.oid,f.oid,'EXECUTE'))
-              OR EXISTS (SELECT 1 FROM pg_catalog.pg_class t WHERE t.oid=pg_catalog.to_regclass('public."AttendanceCorrectionStep"')
+              OR EXISTS (SELECT 1 FROM pg_catalog.pg_class t WHERE t.relnamespace='public'::regnamespace
+                AND t.relname IN ('AttendanceCorrectionStep','r5_review_lookup','r5_review_append')
                 AND (pg_catalog.has_any_column_privilege(r.oid,t.oid,'SELECT,INSERT,UPDATE,REFERENCES')
                   OR pg_catalog.has_table_privilege(r.oid,t.oid,'DELETE,TRUNCATE,TRIGGER')))
               OR pg_catalog.has_table_privilege(r.oid,'public."HumanCorrectionJobItem"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')

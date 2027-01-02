@@ -489,6 +489,12 @@ interface ReplacementDayRow {
   stableOrderKey: string;
 }
 
+// 完结后只受理有到离事实的时间差额。历史已生效操作仍可按原键核对。
+function assertCompletedTimeRequest(type: string, changes: CorrectionChangeSet) {
+  if (type !== 'time' || changes.schemaVersion !== 3 || !changes.segments.length)
+    throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+}
+
 @Injectable()
 export class CorrectionApplicationService {
   constructor(
@@ -598,6 +604,7 @@ export class CorrectionApplicationService {
       if (baseVersion === null) {
         throw new BizException(BizCode.CORRECTION_SUBMIT_BASE_VERSION_INVALID);
       }
+      if (completed) assertCompletedTimeRequest(input.requestTypeCode, changeSet);
       this.assertContributionCorrectionWrite(baseVersion, changeSet);
       await this.assertContributionRequestedPoints(tx, baseVersion, changeSet);
       const activeClosure = await this.readActiveClosure(tx, input.activityId);
@@ -614,23 +621,8 @@ export class CorrectionApplicationService {
           changeSet.timeCorrection,
         );
         const baseResults = await this.readBaseResults(tx, baseVersion.id);
-        if (completed) {
-          const changesPoints = await this.checkCompletedFacts(
-            tx,
-            input,
-            changeSet,
-            baseResults,
-            contents,
-          );
-          if (changesPoints) {
-            await this.humanAccess.authorizeReview(
-              tx,
-              currentUser,
-              input.activityId,
-              baseVersion.id,
-            );
-          }
-        }
+        if (completed)
+          await this.checkCompletedFacts(tx, input, changeSet, baseResults, contents, baseVersion);
         if (
           changeSet.schemaVersion !== 3 &&
           !contents.changed &&
@@ -820,6 +812,7 @@ export class CorrectionApplicationService {
       if (baseVersion === null) {
         throw new BizException(BizCode.CORRECTION_SUBMIT_BASE_VERSION_INVALID);
       }
+      if (completed) assertCompletedTimeRequest(input.requestTypeCode, changeSet);
       this.assertContributionCorrectionWrite(baseVersion, changeSet);
       await this.assertContributionRequestedPoints(tx, baseVersion, changeSet);
       const activeClosure = await this.readActiveClosure(tx, input.activityId);
@@ -833,23 +826,8 @@ export class CorrectionApplicationService {
           changeSet.timeCorrection,
         );
         const baseResults = await this.readBaseResults(tx, baseVersion.id);
-        if (completed) {
-          const changesPoints = await this.checkCompletedFacts(
-            tx,
-            input,
-            changeSet,
-            baseResults,
-            contents,
-          );
-          if (changesPoints) {
-            await this.humanAccess.authorizeReview(
-              tx,
-              currentUser,
-              input.activityId,
-              baseVersion.id,
-            );
-          }
-        }
+        if (completed)
+          await this.checkCompletedFacts(tx, input, changeSet, baseResults, contents, baseVersion);
         if (
           changeSet.schemaVersion !== 3 &&
           !contents.changed &&
@@ -1014,9 +992,12 @@ export class CorrectionApplicationService {
       if (request.statusCode !== 'pending') {
         throw new BizException(BizCode.CORRECTION_REVIEW_STATUS_INVALID);
       }
+      const changeSet = parseCorrectionChangeSet(request.requestedChangeJson);
+      if (completed && input.actionCode === 'approve')
+        assertCompletedTimeRequest(request.requestTypeCode, changeSet);
       this.assertContributionCorrectionWrite(
         await this.readVersionById(tx, request.baseSettlementVersionId),
-        parseCorrectionChangeSet(request.requestedChangeJson),
+        changeSet,
       );
 
       // ⭐ §3.25 末句:基础版本变化 ⇒ 置 voided 并要求新申请(**不允许照旧批准**)。
@@ -1188,6 +1169,8 @@ export class CorrectionApplicationService {
           if (!changeSet.timeCorrection && !native) {
             await this.timeLedger.assertLegacyCorrection(tx, request.baseSettlementVersionId);
           }
+          if (needsTwoReviews && request.statusCode !== 'applied')
+            assertCompletedTimeRequest(request.requestTypeCode, changeSet);
           const resumable = await this.findResumableApplication(
             tx,
             request,
@@ -1284,7 +1267,7 @@ export class CorrectionApplicationService {
                   frozenRequestHash,
                 )
               : changeSet;
-          const resolved = resolveNewResults(baseResults, postingChangeSet, native);
+          let correctedHours: ReadonlyMap<string, number> | undefined;
           if (needsTwoReviews) {
             if (!changeSet.timeCorrection)
               throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
@@ -1295,23 +1278,15 @@ export class CorrectionApplicationService {
               baseVersion.id,
               changeSet.timeCorrection,
             );
-            const hours = new Map<string, number>();
-            await this.checkCompletedFacts(
+            correctedHours = await this.checkCompletedFacts(
               tx,
               request,
               postingChangeSet,
               baseResults,
               contents,
-              hours,
             );
-            for (const row of resolved) {
-              const value = hours.get(row.participationIdentityId);
-              if (value !== undefined) {
-                row.recognizedServiceHours = value;
-                row.calculatedServiceHours = value.toFixed(2);
-              }
-            }
           }
+          const resolved = resolveNewResults(baseResults, postingChangeSet, native, correctedHours);
           const newVersion = await this.createNewVersion(tx, {
             activityId: anchor.activityId,
             run,
@@ -1481,6 +1456,7 @@ export class CorrectionApplicationService {
             changeSet,
             originals,
             nativeDays,
+            needsTwoReviews,
           );
 
           // 🔴 §5.14 ④ 的**顺序**:先 reversal claims + 负数分录,再 replacement 分录。
@@ -1767,6 +1743,8 @@ export class CorrectionApplicationService {
       if (request.statusCode !== 'applying' || application.statusCode !== 'preparing') {
         throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
       }
+      if (requiresTwoCorrectionReviews(run.activityStatusCode))
+        assertCompletedTimeRequest(request.requestTypeCode, changeSet);
       this.assertContributionCorrectionWrite(baseVersion, changeSet);
 
       if (
@@ -2209,7 +2187,7 @@ export class CorrectionApplicationService {
     changes: CorrectionChangeSet,
     baseResults: BaseResultRow[],
     contents: Awaited<ReturnType<ParticipationTimeCorrectionService['source']>>,
-    hours?: Map<string, number>,
+    previewVersion?: VersionRow,
   ) {
     const invalid = () => new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
     const target = input.participationIdentityId;
@@ -2221,46 +2199,47 @@ export class CorrectionApplicationService {
     )
       throw invalid();
     const prior = new Map(baseResults.map((row) => [row.participationIdentityId, row]));
-    const corrected =
-      changes.schemaVersion === 3
-        ? await this.correctionTimeAllocation.completedHours(
-            tx,
-            input.activityId,
-            changes,
-            new Map(baseResults.map((row) => [row.participationIdentityId, row.memberId])),
-            contents.entries,
-          )
-        : new Map<string, number>();
-    if (changes.schemaVersion !== 3 && (contents.changed || !changes.results.length))
-      throw invalid();
-    let changesPoints = false;
+    if (!contents.changed) throw invalid();
+    const corrected = await this.correctionTimeAllocation.completedHours(
+      tx,
+      input.activityId,
+      changes,
+      new Map(baseResults.map((row) => [row.participationIdentityId, row.memberId])),
+      contents.entries,
+    );
     for (const row of changes.results) {
       const base = prior.get(row.participationIdentityId);
-      const value = corrected.get(row.participationIdentityId);
       if (
         !base ||
         row.resultCode !== base.resultCode ||
         row.lateFlag !== base.lateFlag ||
         row.earlyLeaveFlag !== base.earlyLeaveFlag ||
-        row.recognizedServiceHours !== (value ?? base.recognizedServiceHours.toNumber())
+        row.recognizedServiceHours !== corrected.get(row.participationIdentityId) ||
+        !base.recognizedContributionPoints.eq(row.recognizedContributionPoints) ||
+        row.adjustmentReason !== base.adjustmentReason
       )
         throw invalid();
-      const points = !base.recognizedContributionPoints.eq(row.recognizedContributionPoints);
-      // 时间重算不能附带换分、清掉原核定说明或给邻人另写结果。
-      if (
-        changes.schemaVersion === 3 &&
-        (points || value === undefined || row.adjustmentReason !== base.adjustmentReason)
-      )
-        throw invalid();
-      if (changes.schemaVersion === 2 && !points) throw invalid();
-      changesPoints ||= points;
     }
     // V3 可省略 results。此时仍沿用原人员结果，不能把正时长挂在缺席等零结果上。
     for (const [id, value] of corrected) {
       if (value !== 0 && prior.get(id)?.resultCode !== 'present') throw invalid();
-      hours?.set(id, value);
     }
-    return changesPoints;
+    // 旧账可在提交和重提时按原规则预演，避免已知会改分的申请进入双审。
+    // 新政策的逐日依据需在准备事务内固化。两种账都必须在写冲回前重新核对。
+    if (
+      previewVersion &&
+      frozenContributionRegime(previewVersion.contributionRegimeCode) === 'legacy'
+    ) {
+      await this.buildReplacementDayRows(
+        tx,
+        resolveNewResults(baseResults, changes, false, corrected),
+        changes,
+        await this.readReversibleOriginals(tx, previewVersion.id),
+        undefined,
+        true,
+      );
+    }
+    return corrected;
   }
 
   private async assertContributionRequestedPoints(
@@ -3591,6 +3570,7 @@ export class CorrectionApplicationService {
     changeSet: CorrectionChangeSet,
     originals: readonly OriginalEntryRow[],
     nativeDays?: Map<string, NativeContributionDay[]>,
+    timeOnly = false,
   ): Promise<{ rows: ReplacementDayRow[]; baseline: LedgerDayStateBaseline }> {
     const spansByIdentity = await this.readWeightBearingSpans(
       tx,
@@ -3669,6 +3649,28 @@ export class CorrectionApplicationService {
         row.creditedPoints = allocations[index].creditedPoints;
         row.cappedOutPoints = allocations[index].cappedOutPoints;
       });
+    }
+    if (timeOnly) {
+      // §8.5 要求重拆真实北京日、重核日上限。不能冻结旧日期、绕过封顶，
+      // 也不能借时长更正改变任何一个参与身份的核定分或实记分。
+      const remaining = new Map<string, { recognized: number; credited: number }>();
+      for (const entry of originals) {
+        if (entry.entryTypeCode !== 'contribution_credit') continue;
+        const id = entry.participationIdentityId;
+        const total = remaining.get(id) ?? { recognized: 0, credited: 0 };
+        total.recognized += decimalToHundredths(entry.recognizedPointsDelta);
+        total.credited += decimalToHundredths(entry.creditedPointsDelta);
+        remaining.set(id, total);
+      }
+      for (const row of rows) {
+        const id = row.participationIdentityId;
+        const total = remaining.get(id) ?? { recognized: 0, credited: 0 };
+        total.recognized -= decimalToHundredths(row.recognizedPoints);
+        total.credited -= decimalToHundredths(row.creditedPoints);
+        remaining.set(id, total);
+      }
+      if ([...remaining.values()].some((total) => total.recognized !== 0 || total.credited !== 0))
+        throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
     }
     return { rows, baseline };
   }
@@ -4049,12 +4051,14 @@ function resolveNewResults(
   baseResults: readonly BaseResultRow[],
   changeSet: CorrectionChangeSet,
   native: boolean,
+  correctedHours?: ReadonlyMap<string, number>,
 ): ResolvedResult[] {
   const changeByIdentity = new Map(
     changeSet.results.map((row) => [row.participationIdentityId, row]),
   );
   return baseResults.map((base) => {
     const change = changeByIdentity.get(base.participationIdentityId);
+    const hours = correctedHours?.get(base.participationIdentityId);
     return {
       participationIdentityId: base.participationIdentityId,
       baseResultRevisionId: base.id,
@@ -4066,12 +4070,13 @@ function resolveNewResults(
       earlyLeaveFlag: change?.earlyLeaveFlag ?? base.earlyLeaveFlag,
       exceptionFlagsJson: base.exceptionFlagsJson,
       recognizedServiceHours:
-        change?.recognizedServiceHours ?? Number(base.recognizedServiceHours.toString()),
+        hours ?? change?.recognizedServiceHours ?? Number(base.recognizedServiceHours.toString()),
       recognizedContributionPoints:
         change?.recognizedContributionPoints ??
         Number(base.recognizedContributionPoints.toString()),
       // 先继承原计算值。新版政策在更正依据固化时重新计算建议分，保留人工核定分。
-      calculatedServiceHours: decimalToCanonicalString(base.calculatedServiceHours),
+      calculatedServiceHours:
+        hours?.toFixed(2) ?? decimalToCanonicalString(base.calculatedServiceHours),
       calculatedContributionPoints: decimalToCanonicalString(base.calculatedContributionPoints),
       // Native corrections may change an attendance flag without restating the
       // reason for the previously approved amount. Preserve that evidence.

@@ -99,7 +99,7 @@ describe('完结后更正逐级证据，非空 180 → 181 → 182（独占 w98�
     expect(reviewChain).toHaveLength(182);
     expect(reviewChain.slice(0, -1)).toStrictEqual(newChain);
     expect(reviewChain.at(-1)?.sha256).toBe(
-      '385d8991883f3435edcfd57a295fa2968c6175c452fbfb38a7c9ee3dc43add09',
+      'c8590597a13a0a1fd57b2ecdf8e8d762dfbbc49473a3833f87dd9e5576d85773',
     );
     expect(newChain.slice(0, -1)).toEqual(oldChain);
     expect(newChain.at(-1)?.sha256).toBe(
@@ -248,6 +248,7 @@ describe('完结后更正逐级证据，非空 180 → 181 → 182（独占 w98�
     });
     await db.organization.create({
       data: { id: 'correction-org', name: '合成组织', nodeTypeCode: 'team' },
+      select: { id: true },
     });
     const old = await seedRequest('old-correction', true);
     const snapshot = () =>

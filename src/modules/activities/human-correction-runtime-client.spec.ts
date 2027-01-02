@@ -105,6 +105,8 @@ describe('explicit Human client boundary (no database)', () => {
     expect(sql).toContain('r5_review_completed');
     expect(sql).toContain('r5_review_executor_20270101');
     expect(sql).toContain('AttendanceCorrectionStep');
+    expect(sql).toContain('r5_review_lookup');
+    expect(sql).toContain('r5_review_append');
     expect(sql).toContain("'SET'");
     expect(sql).toContain('m.admin_option');
     expect(sql).toContain('relowner');

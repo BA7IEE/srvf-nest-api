@@ -167,7 +167,7 @@ describe('完结后只更正到场时间（单场、V3 来源、原核定分）'
     await a.unchanged();
   });
 
-  it('退回后只接受原来源和实际到离，拒绝超限、手填时长和替换来源时保留原单', async () => {
+  it('退回后只接受原来源和实际到离，拒绝改分、等长平移、超限、手填时长和替换来源时保留原单', async () => {
     const a = await applyForCorrection(f);
     const { activityId, participationIdentityId, requestedChangeJson: v3 } = a;
     const returned = await a
@@ -208,10 +208,51 @@ describe('完结后只更正到场时间（单场、V3 来源、原核定分）'
       });
     const [segment] = v3.segments;
     const [allocation] = v3.allocations;
+    const old = a.before.results.find(
+      (row) => row.participationIdentityId === participationIdentityId,
+    );
+    if (!old) throw new Error('缺少原结果');
+    const originalTime = {
+      ...v3.timeCorrection,
+      items: v3.timeCorrection.items.map((item) =>
+        item.rootEntryId === a.target.id
+          ? { ...item, recognizedSeconds: a.target.recognizedSeconds }
+          : item,
+      ),
+    };
+    const shift = (instant: Date) => new Date(+instant - 3600_000).toISOString();
     // 超限时到离、小时与分类秒数三者相符，不能由“不一致”的拒绝代证上限。
     const tooEarly = new Date(Date.parse(segment.checkOutAt) - 25 * 3600_000).toISOString();
     for (const invalid of [
       { schemaVersion: 1, results: [], segments: v3.segments },
+      {
+        schemaVersion: 2,
+        segments: [],
+        timeCorrection: originalTime,
+        results: [
+          {
+            participationIdentityId,
+            resultCode: old.resultCode,
+            lateFlag: old.lateFlag,
+            earlyLeaveFlag: old.earlyLeaveFlag,
+            recognizedServiceHours: old.recognizedServiceHours.toFixed(2),
+            recognizedContributionPoints: '1.20',
+            adjustmentReason: '仅改分',
+          },
+        ],
+      },
+      {
+        ...v3,
+        timeCorrection: originalTime,
+        segments: [
+          {
+            ...segment,
+            checkInAt: shift(a.expected.originalCheckIn),
+            checkOutAt: shift(new Date(segment.checkOutAt)),
+            serviceHours: old.recognizedServiceHours.toFixed(2),
+          },
+        ],
+      },
       { ...v3, allocations: [{ ...allocation, baseAllocationRevisionId: 'unrelated-allocation' }] },
       { ...v3, segments: [{ ...segment, serviceHours: '8.00' }] },
       { ...v3, segments: [{ ...segment, serviceHours: '4.00' }] },

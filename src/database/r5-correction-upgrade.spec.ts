@@ -95,7 +95,10 @@ describe('qualified correction installations, 169 to 173 only', () => {
         'R5_UNREVIEWED_UPGRADE_PATH',
       );
     });
-    expect(inventory.currentMigrationInventory().names.slice(173)).toEqual([
+    const live = inventory.currentMigrationInventory();
+    expect(live.count).toBe(182);
+    expect(live.migrations.at(-1)).toEqual(inventory.TRUSTED_CORRECTION_REVIEW_MIGRATION);
+    expect(live.names.slice(173)).toEqual([
       '20261224120000_member_profile_optional',
       '20261224160000_member_login_protection',
       '20261225010000_member_profile_revision',

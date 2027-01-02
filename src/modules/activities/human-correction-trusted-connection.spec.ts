@@ -56,8 +56,8 @@ function fixture(review = false) {
     functions.push({
       signature: 'public.r5_review_completed(text,text,text,text,jsonb)',
       bodyHash: '7'.repeat(64),
-      definer: true,
-      config: ['search_path=pg_catalog, public, pg_temp'],
+      definer: false,
+      config: ['search_path=pg_catalog, public, pg_temp', 'srvf.review_scope={}'],
       language: 'plpgsql',
       kind: 'f',
       returnType: 'jsonb',
@@ -152,6 +152,13 @@ function fixture(review = false) {
       expect(sql).toContain('acs_no_truncate');
       expect(sql).toContain('acs_immutable');
       expect(sql).toContain('acs_anchor');
+      expect(sql).toContain('NOT f.prosecdef');
+      expect(sql).toContain('NOT pg_catalog.has_function_privilege(x.oid');
+      expect(sql).toContain('security_barrier=true');
+      expect(sql).toContain('check_option=local');
+      expect(sql).toContain('r5_review_lookup');
+      expect(sql).toContain('r5_review_append');
+      expect(sql).not.toContain('AttendanceCorrectionRequest');
       return execute('review', [{ safe: state.reviewSafe }]);
     }
     if (sql.includes('human-correction-trust:preflight')) {
