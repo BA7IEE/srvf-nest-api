@@ -7,6 +7,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { ActivityTimeCorrectionAccessService } from './activity-time-correction-access.service';
 import { ActivityTimeCorrectionBackgroundService } from './activity-time-correction-background.service';
 import { ActivityTimeCorrectionCommandService } from './activity-time-correction-command.service';
+import { ActivityTimeCorrectionQueryService } from './activity-time-correction-query.service';
 import { CorrectionApplicationService } from './correction-application.service';
 import {
   HUMAN_CORRECTION_BACKGROUND_BUDGET,
@@ -85,6 +86,12 @@ export class HumanCorrectionHttpBoundary implements OnModuleInit {
               OR pg_catalog.pg_has_role(r.oid,(SELECT datdba FROM pg_catalog.pg_database WHERE datname=current_database()),'USAGE')
               OR pg_catalog.pg_has_role(r.oid,(SELECT nspowner FROM pg_catalog.pg_namespace WHERE nspname='public'),'USAGE')
               OR pg_catalog.has_schema_privilege(r.oid,'public','CREATE')
+              OR r.rolname='r5_review_executor_20270101'
+              OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc f WHERE f.pronamespace='public'::regnamespace
+                AND f.proname='r5_review_completed' AND pg_catalog.has_function_privilege(r.oid,f.oid,'EXECUTE'))
+              OR EXISTS (SELECT 1 FROM pg_catalog.pg_class t WHERE t.oid=pg_catalog.to_regclass('public."AttendanceCorrectionStep"')
+                AND (pg_catalog.has_any_column_privilege(r.oid,t.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+                  OR pg_catalog.has_table_privilege(r.oid,t.oid,'DELETE,TRUNCATE,TRIGGER')))
               OR pg_catalog.has_table_privilege(r.oid,'public."HumanCorrectionJobItem"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
               OR pg_catalog.has_any_column_privilege(r.oid,'public."HumanCorrectionJobItem"','SELECT,INSERT,UPDATE,REFERENCES')
             )
@@ -108,6 +115,15 @@ export class HumanCorrectionHttpBoundary implements OnModuleInit {
  * can never fall back to the ordinary client after any rejection. */
 export const humanCorrectionHttpProviders = [
   HumanCorrectionHttpBoundary,
+  {
+    provide: ActivityTimeCorrectionQueryService,
+    inject: [HUMAN_CORRECTION_EXECUTION, PrismaService, ActivityTimeCorrectionAccessService],
+    useFactory: (
+      scope: HumanCorrectionExecution | null,
+      normal: PrismaService,
+      access: ActivityTimeCorrectionAccessService,
+    ) => (scope ? scope.queries : new ActivityTimeCorrectionQueryService(normal, access)),
+  },
   {
     provide: ActivityTimeCorrectionCommandService,
     inject: [

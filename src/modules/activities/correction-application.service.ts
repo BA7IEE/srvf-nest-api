@@ -1,3 +1,13 @@
+import { NotificationOutboxService } from '../notifications/notification-outbox.service';
+import {
+  NOTIFICATION_CHANNEL_IN_APP,
+  NOTIFICATION_CHANNEL_WECOM,
+  NOTIFICATION_TYPE_ATTENDANCE_RESULT,
+  OUTBOX_EVENT_TARGETED_NOTIFICATION,
+  OUTBOX_PAYLOAD_VERSION,
+} from '../notifications/notification.constants';
+import { freezeRegistrationRoster } from './activity-recipient-freeze';
+import { closedSpanHours } from './settlement-manual-hours-policy';
 import { HumanCorrectionItemAuthority } from './human-correction-item-authority';
 import {
   lockHumanCorrectionJob,
@@ -43,14 +53,29 @@ import {
   CorrectionTimeAllocationService,
   type CorrectionTimeAllocationProofPrevalidation,
 } from './correction-time-allocation.service';
-import { ActivityTimeCorrectionAccessService } from './activity-time-correction-access.service';
+import {
+  appendCorrectionStep,
+  approvedTrail,
+  assertCorrectionReviewer,
+  pendingStage,
+  readCorrectionSteps,
+  returnedTo,
+  reviewFingerprint,
+} from './correction-steps';
+import {
+  ActivityTimeCorrectionAccessService,
+  lockCorrectionIdentity,
+} from './activity-time-correction-access.service';
 import {
   parseCorrectionChangeSet,
   serializeCorrectionChangeSetForHash,
   type CorrectionChangeSet,
   type CorrectionSegmentChange,
 } from './correction-change-set';
-import { evaluateCorrectionReviewSeparation } from './correction-review-separation';
+import {
+  evaluateCorrectionReviewSeparation,
+  requiresTwoCorrectionReviews,
+} from './correction-review-separation';
 import {
   beginCorrectionWritePhase,
   materializeCorrectionWritePhase,
@@ -353,6 +378,7 @@ export interface CorrectionApplyResult {
 }
 
 interface LockedRun {
+  activityStatusCode: string;
   id: string;
   statusCode: string;
   currentSubmittedVersion: number | null;
@@ -484,6 +510,7 @@ export class CorrectionApplicationService {
     @Optional()
     @Inject(HUMAN_CORRECTION_BACKGROUND_BUDGET)
     private readonly backgroundBudget?: HumanCorrectionBackgroundBudget,
+    @Optional() private readonly outbox?: NotificationOutboxService,
   ) {}
 
   // =========================================================================
@@ -532,19 +559,35 @@ export class CorrectionApplicationService {
     return await this.prisma.$transaction(async (tx) => {
       const activity = await this.lockActivity(tx, input.activityId);
       const run = await this.lockRun(tx, input.activityId);
+      const completed = requiresTwoCorrectionReviews(run.activityStatusCode);
+      if (completed) {
+        if (!options?.human) throw new BizException(BizCode.RBAC_FORBIDDEN);
+        await this.lockSubmitter(tx, currentUser);
+      }
+      const completedBaseId = completed
+        ? changeSet.timeCorrection?.baseSettlementVersionId
+        : undefined;
       let actor = options?.human
         ? await this.humanAccess.authorizeSubmission(
             tx,
             currentUser,
             input.activityId,
             changeSet.schemaVersion,
+            completedBaseId,
           )
         : currentUser;
 
+      if (completed && actor.memberId !== currentUser.memberId)
+        throw new BizException(BizCode.FORBIDDEN);
       // 🔴 幂等**必须排在状态闸之前**:重放请求打过来时 run 早已被第一次提交推到
       //    `correction_open`,先判状态会把一次合法重放判成非法(与第三/四/六刀同一处置)。
       const replay = await this.findRequestByOperationKey(tx, input);
-      if (replay !== null) return { ...toSubmitResult(replay), replayed: true };
+      if (replay !== null) {
+        const receipt = completed
+          ? await this.submissionReceipt(tx, replay, actor)
+          : toSubmitResult(replay);
+        return { ...receipt, replayed: true };
+      }
 
       if (!CORRECTION_SUBMITTABLE_RUN_STATUSES.includes(run.statusCode)) {
         throw new BizException(BizCode.CORRECTION_SUBMIT_RUN_STATUS_INVALID);
@@ -571,6 +614,23 @@ export class CorrectionApplicationService {
           changeSet.timeCorrection,
         );
         const baseResults = await this.readBaseResults(tx, baseVersion.id);
+        if (completed) {
+          const changesPoints = await this.checkCompletedFacts(
+            tx,
+            input,
+            changeSet,
+            baseResults,
+            contents,
+          );
+          if (changesPoints) {
+            await this.humanAccess.authorizeReview(
+              tx,
+              currentUser,
+              input.activityId,
+              baseVersion.id,
+            );
+          }
+        }
         if (
           changeSet.schemaVersion !== 3 &&
           !contents.changed &&
@@ -591,7 +651,25 @@ export class CorrectionApplicationService {
         changeSet.schemaVersion === 2 &&
         (await this.checkCorrectionEvidenceDeclarations(tx, input.activityId, input.attachmentIds))
       ) {
-        actor = await this.humanAccess.authorizeSubmission(tx, currentUser, input.activityId, 2);
+        actor = await this.humanAccess.authorizeSubmission(
+          tx,
+          currentUser,
+          input.activityId,
+          2,
+          completedBaseId,
+        );
+      }
+      if (completed) {
+        if (actor.memberId !== currentUser.memberId || baseVersion.id !== completedBaseId)
+          throw new BizException(BizCode.CORRECTION_BASE_VERSION_CHANGED);
+        actor = await this.humanAccess.authorizeSubmission(
+          tx,
+          currentUser,
+          input.activityId,
+          changeSet.schemaVersion,
+          baseVersion.id,
+        );
+        if (actor.memberId !== currentUser.memberId) throw new BizException(BizCode.FORBIDDEN);
       }
 
       const created = await this.createRequest(tx, {
@@ -602,6 +680,8 @@ export class CorrectionApplicationService {
         baseClosureRevision: activeClosure?.revision ?? 0,
         actorUserId: actor.id,
       });
+
+      if (completed) await appendCorrectionStep(tx, created, actor, undefined, this.humanItems);
 
       // 有开放更正 ⇒ run 进 `correction_open`(§3.19 九值闭集里它正为这一步存在)。
       await tx.attendanceSettlementRun.update({
@@ -659,12 +739,18 @@ export class CorrectionApplicationService {
       const activity = await this.lockActivity(tx, input.activityId);
       const run = await this.lockRun(tx, input.activityId);
       const previous = await this.lockRequest(tx, input.resubmittedFromRequestId);
+      const completed = requiresTwoCorrectionReviews(run.activityStatusCode);
+      if (completed) await this.lockSubmitter(tx, currentUser);
+      const completedBaseId = completed ? previous.baseSettlementVersionId : undefined;
       let actor = await this.humanAccess.authorizeSubmission(
         tx,
         currentUser,
         input.activityId,
         changeSet.schemaVersion,
+        completedBaseId,
       );
+      if (completed && actor.memberId !== currentUser.memberId)
+        throw new BizException(BizCode.FORBIDDEN);
       const resubmitInput: CorrectionSubmitInput = {
         ...input,
         requestHash: fingerprintMetricEnvelope('attendance-correction-resubmit-v1', {
@@ -688,7 +774,10 @@ export class CorrectionApplicationService {
         if (replay.resubmittedFromRequestId !== previous.id) {
           throw new BizException(BizCode.CORRECTION_OPERATION_KEY_CONFLICT);
         }
-        return { outcome: 'resubmitted' as const, ...toSubmitResult(replay), replayed: true };
+        const receipt = completed
+          ? await this.submissionReceipt(tx, replay, actor)
+          : toSubmitResult(replay);
+        return { outcome: 'resubmitted' as const, ...receipt, replayed: true };
       }
 
       if (
@@ -699,6 +788,11 @@ export class CorrectionApplicationService {
         throw new BizException(BizCode.CORRECTION_REVIEW_STATUS_INVALID);
       }
       if (previous.submittedByUserId !== actor.id) throw new BizException(BizCode.FORBIDDEN);
+      if (
+        completed &&
+        !returnedTo(previous, await readCorrectionSteps(tx, previous, this.humanItems), actor)
+      )
+        throw new BizException(BizCode.CORRECTION_REVIEW_STATUS_INVALID);
       if (previous.participationIdentityId !== input.participationIdentityId) {
         throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
       }
@@ -739,6 +833,23 @@ export class CorrectionApplicationService {
           changeSet.timeCorrection,
         );
         const baseResults = await this.readBaseResults(tx, baseVersion.id);
+        if (completed) {
+          const changesPoints = await this.checkCompletedFacts(
+            tx,
+            input,
+            changeSet,
+            baseResults,
+            contents,
+          );
+          if (changesPoints) {
+            await this.humanAccess.authorizeReview(
+              tx,
+              currentUser,
+              input.activityId,
+              baseVersion.id,
+            );
+          }
+        }
         if (
           changeSet.schemaVersion !== 3 &&
           !contents.changed &&
@@ -756,7 +867,25 @@ export class CorrectionApplicationService {
         changeSet.schemaVersion === 2 &&
         (await this.checkCorrectionEvidenceDeclarations(tx, input.activityId, input.attachmentIds))
       ) {
-        actor = await this.humanAccess.authorizeSubmission(tx, currentUser, input.activityId, 2);
+        actor = await this.humanAccess.authorizeSubmission(
+          tx,
+          currentUser,
+          input.activityId,
+          2,
+          completedBaseId,
+        );
+      }
+      if (completed) {
+        if (actor.memberId !== currentUser.memberId || baseVersion.id !== completedBaseId)
+          throw new BizException(BizCode.CORRECTION_BASE_VERSION_CHANGED);
+        actor = await this.humanAccess.authorizeSubmission(
+          tx,
+          currentUser,
+          input.activityId,
+          changeSet.schemaVersion,
+          baseVersion.id,
+        );
+        if (actor.memberId !== currentUser.memberId) throw new BizException(BizCode.FORBIDDEN);
       }
 
       // This is the point of no return for the old returned row.  Any later
@@ -773,6 +902,7 @@ export class CorrectionApplicationService {
         actorUserId: actor.id,
         resubmittedFromRequestId: previous.id,
       });
+      if (completed) await appendCorrectionStep(tx, created, actor, undefined, this.humanItems);
       const result: CorrectionSubmitResult = { ...toSubmitResult(created), replayed: false };
       await this.audit.logResubmit({
         ...result,
@@ -814,34 +944,70 @@ export class CorrectionApplicationService {
       const run = await this.lockRun(tx, anchor.activityId);
       const request = await this.lockRequest(tx, input.correctionRequestId);
       this.assertHumanExpectedActivityId(options, request);
-      const actor = options?.human
-        ? await this.humanAccess.authorizeReview(
-            tx,
-            currentUser,
-            anchor.activityId,
-            request.baseSettlementVersionId,
-          )
-        : currentUser;
-      const targetStatus = REVIEW_ACTION_TO_STATUS[input.actionCode];
+      const completed = requiresTwoCorrectionReviews(run.activityStatusCode);
+      if (completed && !options?.human) throw new BizException(BizCode.RBAC_FORBIDDEN);
+      const trail = completed ? await readCorrectionSteps(tx, request, this.humanItems) : null;
+      const stage = pendingStage(request, trail);
+      const note = input.note ?? null;
+      const expected = options?.expectedRequestVersion;
+      const retry =
+        trail && expected !== undefined
+          ? [trail.first, trail.final].find(
+              (step) =>
+                step &&
+                step.previousVersion === expected &&
+                step.actorUserId === currentUser.id &&
+                step.actorMemberId === currentUser.memberId &&
+                step.actionCode === input.actionCode &&
+                step.note === note &&
+                step.operationHash === input.operationHash,
+            )
+          : undefined;
+      const required = retry ? (retry.stageCode === 'first' ? 'first' : 'final') : stage;
+      const authorize = () =>
+        this.humanAccess.authorizeReview(
+          tx,
+          currentUser,
+          anchor.activityId,
+          request.baseSettlementVersionId,
+          required ?? 'final',
+        );
+      const actor = options?.human ? await authorize() : currentUser;
+      const targetStatus =
+        (retry?.stageCode ?? stage) === 'first' && input.actionCode === 'approve'
+          ? 'pending'
+          : REVIEW_ACTION_TO_STATUS[input.actionCode];
 
-      // 幂等:同一个人对同一条申请重复审同一个动作 ⇒ 原样返回,不写第二遍。
+      // 新链仅按原操作人、当时队员、输入版本和完整动作重放，不将乙的重试当成丙的决定。
+      // 已有旧决定可原样核对，但绝不把未留证的旧单审当成新处理的依据。
       if (
-        request.statusCode === targetStatus &&
-        request.reviewedByUserId === actor.id &&
-        request.reviewNote === (input.note ?? null) &&
-        (!options?.human ||
-          options.expectedRequestVersion === request.version ||
-          options.expectedRequestVersion === request.version - 1)
+        (retry && actor.id === retry.actorUserId && actor.memberId === retry.actorMemberId) ||
+        (!trail &&
+          request.statusCode === targetStatus &&
+          request.reviewedByUserId === actor.id &&
+          request.reviewNote === note &&
+          (!options?.human || expected === request.version || expected === request.version - 1))
       ) {
         return {
           outcome: 'reviewed' as const,
           correctionRequestId: request.id,
-          statusCode: request.statusCode,
-          runStatus: run.statusCode,
+          statusCode: targetStatus,
+          runStatus: retry?.runStatus ?? run.statusCode,
           reviewedByUserId: actor.id,
           replayed: true,
         };
       }
+      if (
+        completed &&
+        (!trail ||
+          !stage ||
+          run.statusCode !== 'correction_open' ||
+          request.activityId !== anchor.activityId ||
+          request.settlementRunId !== run.id)
+      )
+        throw new BizException(BizCode.CORRECTION_REVIEW_STATUS_INVALID);
+      if (completed && input.actionCode === 'return' && !note?.trim())
+        throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
 
       this.assertHumanExpectedRequestVersion(options, request);
       // §3.25 七值闭集里,只有 `pending` 是待审态。
@@ -856,14 +1022,11 @@ export class CorrectionApplicationService {
       // ⭐ §3.25 末句:基础版本变化 ⇒ 置 voided 并要求新申请(**不允许照旧批准**)。
       //    刻意排在人员隔离**之前**:版本都换了,谁来审都没有意义。
       const drift = await this.detectBaseDrift(tx, anchor.activityId, run, request);
-      const finalActor = options?.human
-        ? await this.humanAccess.authorizeReview(
-            tx,
-            currentUser,
-            anchor.activityId,
-            request.baseSettlementVersionId,
-          )
-        : actor;
+      const finalActor = options?.human ? await authorize() : actor;
+      if (completed && (finalActor.memberId !== actor.memberId || actor.id !== finalActor.id))
+        throw new BizException(BizCode.RBAC_FORBIDDEN);
+      if (stage && trail)
+        await assertCorrectionReviewer(tx, request, trail, finalActor, stage, this.humanItems);
       if (drift !== null) {
         await this.voidRequest(tx, request.id);
         await this.releaseRun(tx, anchor.activityId, run.id);
@@ -884,12 +1047,26 @@ export class CorrectionApplicationService {
         throw new BizException(BizCode.CORRECTION_REVIEW_SELF_FORBIDDEN);
       }
 
+      const reviewedAt = new Date();
+      if (
+        stage &&
+        input.operationHash !==
+          reviewFingerprint(
+            finalActor.id,
+            request.activityId,
+            request.id,
+            request.version,
+            input.actionCode,
+            note,
+          )
+      )
+        throw new BizException(BizCode.CORRECTION_OPERATION_KEY_CONFLICT);
       await this.correctionWrites.reviewRequest(tx, {
         correctionRequestId: request.id,
         statusCode: targetStatus,
         reviewedByUserId: finalActor.id,
-        reviewedAt: new Date(),
-        reviewNote: input.note ?? null,
+        reviewedAt,
+        reviewNote: note,
       });
 
       // `rejected` 不再占住 target(不在 partial unique 的谓词里)⇒ run 交回常态。
@@ -898,6 +1075,25 @@ export class CorrectionApplicationService {
         targetStatus === 'rejected'
           ? await this.releaseRun(tx, anchor.activityId, run.id)
           : run.statusCode;
+
+      if (stage && trail) {
+        if (!input.operationHash) throw new BizException(BizCode.CORRECTION_OPERATION_KEY_CONFLICT);
+        await appendCorrectionStep(
+          tx,
+          request,
+          finalActor,
+          {
+            stage,
+            predecessor: trail.first ?? trail.submission,
+            action: input.actionCode,
+            note,
+            operationHash: input.operationHash,
+            runStatus,
+            at: reviewedAt,
+          },
+          this.humanItems,
+        );
+      }
 
       const result: CorrectionReviewed = {
         correctionRequestId: request.id,
@@ -962,6 +1158,16 @@ export class CorrectionApplicationService {
                 )
               : await this.authorizeApplication(tx, currentUser),
           };
+          // 旧单审留下的 approved / applying 不能据以新建或恢复准备。
+          // 已生效的历史仍须走下方原准备人、来源和批次复核。
+          const needsTwoReviews = requiresTwoCorrectionReviews(run.activityStatusCode);
+          if (
+            needsTwoReviews &&
+            request.statusCode !== 'applied' &&
+            (!options?.human ||
+              !approvedTrail(request, await readCorrectionSteps(tx, request, this.humanItems)))
+          )
+            throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
           const frozenRequestHash = request.requestHash;
           if (!frozenRequestHash) {
             throw new BizException(BizCode.ACTIVITY_TIME_LEDGER_SOURCE_INVALID);
@@ -989,6 +1195,12 @@ export class CorrectionApplicationService {
             options?.human ? request.actor.id : undefined,
           );
           if (resumable !== null) {
+            if (
+              needsTwoReviews &&
+              request.statusCode === 'applied' &&
+              resumable.batchStatus !== 'committed'
+            )
+              throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
             if (changeSet.timeCorrection)
               await this.timeCorrection.assertComplete(
                 tx,
@@ -1073,6 +1285,33 @@ export class CorrectionApplicationService {
                 )
               : changeSet;
           const resolved = resolveNewResults(baseResults, postingChangeSet, native);
+          if (needsTwoReviews) {
+            if (!changeSet.timeCorrection)
+              throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+            const contents = await this.previewTimeChange(
+              tx,
+              { activityId: request.activityId, requestHash: frozenRequestHash },
+              run.id,
+              baseVersion.id,
+              changeSet.timeCorrection,
+            );
+            const hours = new Map<string, number>();
+            await this.checkCompletedFacts(
+              tx,
+              request,
+              postingChangeSet,
+              baseResults,
+              contents,
+              hours,
+            );
+            for (const row of resolved) {
+              const value = hours.get(row.participationIdentityId);
+              if (value !== undefined) {
+                row.recognizedServiceHours = value;
+                row.calculatedServiceHours = value.toFixed(2);
+              }
+            }
+          }
           const newVersion = await this.createNewVersion(tx, {
             activityId: anchor.activityId,
             run,
@@ -1110,6 +1349,7 @@ export class CorrectionApplicationService {
               application.id,
               anchor.activityId,
               changeSet,
+              needsTwoReviews,
             );
             // The V3 manifest/proof guards need the request to be in its
             // transactional applying state.  A later failure rolls this back
@@ -1443,6 +1683,22 @@ export class CorrectionApplicationService {
       if (options?.human && application.preparedByUserId !== application.actor.id) {
         throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
       }
+      // 新处理必须能核对同一前驱链。旧已生效单只可查询实际已提交的原批次。
+      if (requiresTwoCorrectionReviews(run.activityStatusCode)) {
+        if (request.statusCode === 'applied' || application.statusCode === 'committed') {
+          if (
+            request.statusCode !== 'applied' ||
+            application.statusCode !== 'committed' ||
+            application.batchStatus !== 'committed'
+          )
+            throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
+        } else if (
+          !options?.human ||
+          !approvedTrail(request, await readCorrectionSteps(tx, request, this.humanItems))
+        ) {
+          throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
+        }
+      }
       if (options?.backgroundJob) {
         this.humanItems?.assertClient(this.prisma);
         const p = options.backgroundJob.payload;
@@ -1495,6 +1751,15 @@ export class CorrectionApplicationService {
           application.actor,
           auditMeta,
         );
+        // 原账可核对，但读取原回执同样可能等锁。失权后不能完成后台任务或返回成功。
+        if (options?.human && requiresTwoCorrectionReviews(run.activityStatusCode)) {
+          await this.humanAccess.authorizeCommit(
+            tx,
+            currentUser,
+            anchor.activityId,
+            request.baseSettlementVersionId,
+          );
+        }
         if (options?.backgroundJob)
           await finishHumanCorrectionJob(tx, options.backgroundJob, this.humanItems);
         return replayCommitResult(anchor.activityId, request, application, ledger);
@@ -1585,6 +1850,9 @@ export class CorrectionApplicationService {
 
       await this.correctionWrites.markApplicationCommitted(tx, application.id);
       await this.correctionWrites.markRequestApplied(tx, request.id);
+      if (requiresTwoCorrectionReviews(run.activityStatusCode)) {
+        await this.notifyCorrectedMembers(tx, request, changeSet);
+      }
 
       const result: CorrectionCommitResult = {
         correctionRequestId: request.id,
@@ -1790,7 +2058,9 @@ export class CorrectionApplicationService {
   private async lockRun(tx: PrismaTx, activityId: string): Promise<LockedRun> {
     const rows = await tx.$queryRaw<LockedRun[]>`
       SELECT id, "statusCode", "currentSubmittedVersion", "currentPostedVersion",
-             "currentClosureRevision"
+             "currentClosureRevision",
+             (SELECT a."statusCode" FROM "Activity" a
+              WHERE a.id = "AttendanceSettlementRun"."activityId") AS "activityStatusCode"
       FROM "AttendanceSettlementRun"
       WHERE "activityId" = ${activityId}
       FOR UPDATE
@@ -1858,6 +2128,7 @@ export class CorrectionApplicationService {
     newSettlementVersionId: string;
     newPostingBatchId: string;
     preparedByUserId: string;
+    batchStatus: string;
   }> {
     const rows = await tx.$queryRaw<
       Array<{
@@ -1866,10 +2137,11 @@ export class CorrectionApplicationService {
         newSettlementVersionId: string;
         newPostingBatchId: string;
         preparedByUserId: string;
+        batchStatus: string;
       }>
     >`
       SELECT application.id, application."statusCode", application."newSettlementVersionId",
-             application."newPostingBatchId", batch."preparedByUserId"
+             application."newPostingBatchId", batch."preparedByUserId", batch."statusCode" AS "batchStatus"
       FROM "CorrectionApplication" AS application
       INNER JOIN "LedgerPostingBatch" AS batch ON batch.id = application."newPostingBatchId"
       WHERE application."correctionRequestId" = ${correctionRequestId}
@@ -1884,6 +2156,108 @@ export class CorrectionApplicationService {
   }
 
   // ===== 读 ================================================================
+
+  private async notifyCorrectedMembers(
+    tx: PrismaTx,
+    request: LockedRequest,
+    changes: CorrectionChangeSet,
+  ) {
+    const identityIds = [
+      ...new Set(
+        [...changes.segments, ...changes.results].map((row) => row.participationIdentityId),
+      ),
+    ];
+    const people = await tx.activityParticipationIdentity.findMany({
+      where: { activityId: request.activityId, id: { in: identityIds } },
+      select: { memberId: true },
+    });
+    if (!this.outbox || !people.length || people.length !== identityIds.length)
+      throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
+    const cohort = await freezeRegistrationRoster(tx, {
+      cohortKey: `correction-applied:${request.id}`,
+      aggregateType: 'activity',
+      aggregateIds: [request.activityId],
+      basisRef: [request.id],
+      memberIds: people.map((person) => person.memberId),
+      at: new Date(),
+    });
+    await this.outbox.enqueueMany(
+      cohort.memberIds.map((memberId) => ({
+        eventKey: `${cohort.cohortKey}:${memberId}`,
+        eventType: OUTBOX_EVENT_TARGETED_NOTIFICATION,
+        payloadVersion: OUTBOX_PAYLOAD_VERSION,
+        payload: {
+          recipientMemberId: memberId,
+          notificationTypeCode: NOTIFICATION_TYPE_ATTENDANCE_RESULT,
+          title: '考勤更正已生效',
+          body: '你的活动考勤已更正，请在个人记录中核对。',
+          channels: [NOTIFICATION_CHANNEL_IN_APP, NOTIFICATION_CHANNEL_WECOM],
+          recipientFreeze: { ...cohort.stamp },
+        },
+        aggregateType: 'activity',
+        aggregateId: request.activityId,
+        destinationType: 'member',
+        destinationRef: memberId,
+      })),
+      tx,
+    );
+  }
+
+  private async checkCompletedFacts(
+    tx: PrismaTx,
+    input: { activityId: string; participationIdentityId: string | null },
+    changes: CorrectionChangeSet,
+    baseResults: BaseResultRow[],
+    contents: Awaited<ReturnType<ParticipationTimeCorrectionService['source']>>,
+    hours?: Map<string, number>,
+  ) {
+    const invalid = () => new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+    const target = input.participationIdentityId;
+    if (
+      target &&
+      [...changes.results, ...changes.segments].some(
+        (row) => row.participationIdentityId !== target,
+      )
+    )
+      throw invalid();
+    const prior = new Map(baseResults.map((row) => [row.participationIdentityId, row]));
+    const corrected =
+      changes.schemaVersion === 3
+        ? await this.correctionTimeAllocation.completedHours(
+            tx,
+            input.activityId,
+            changes,
+            new Map(baseResults.map((row) => [row.participationIdentityId, row.memberId])),
+            contents.entries,
+          )
+        : new Map<string, number>();
+    if (changes.schemaVersion !== 3 && (contents.changed || !changes.results.length))
+      throw invalid();
+    let changesPoints = false;
+    for (const row of changes.results) {
+      const base = prior.get(row.participationIdentityId);
+      const value = corrected.get(row.participationIdentityId);
+      if (
+        !base ||
+        row.resultCode !== base.resultCode ||
+        row.lateFlag !== base.lateFlag ||
+        row.earlyLeaveFlag !== base.earlyLeaveFlag ||
+        row.recognizedServiceHours !== (value ?? base.recognizedServiceHours.toNumber())
+      )
+        throw invalid();
+      const points = !base.recognizedContributionPoints.eq(row.recognizedContributionPoints);
+      // 时间重算不能附带换分、清掉原核定说明或给邻人另写结果。
+      if (
+        changes.schemaVersion === 3 &&
+        (points || value === undefined || row.adjustmentReason !== base.adjustmentReason)
+      )
+        throw invalid();
+      if (changes.schemaVersion === 2 && !points) throw invalid();
+      changesPoints ||= points;
+    }
+    for (const [id, value] of corrected) hours?.set(id, value);
+    return changesPoints;
+  }
 
   private async assertContributionRequestedPoints(
     tx: PrismaTx,
@@ -2202,6 +2576,26 @@ export class CorrectionApplicationService {
     if ((sources?.resolved ?? 0) !== changeSet.segments.length) {
       throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
     }
+  }
+
+  private async lockSubmitter(tx: PrismaTx, user: CurrentUserPayload) {
+    if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);
+    // 负责人和指定审核员共用队员→账号锁序，仅审核员分支要求指定部门在岗。
+    await lockCorrectionIdentity(tx, user, this.humanItems);
+  }
+
+  private async submissionReceipt(tx: PrismaTx, request: LockedRequest, actor: CurrentUserPayload) {
+    const trail = await readCorrectionSteps(tx, request, this.humanItems);
+    if (
+      request.submittedByUserId !== actor.id ||
+      (trail ? trail.submission.actorMemberId !== actor.memberId : request.statusCode !== 'applied')
+    )
+      throw new BizException(BizCode.CORRECTION_OPERATION_KEY_CONFLICT);
+    // 同一提交键返回刚提交时的回执。后续决定从详情读取，旧已生效单不补造版本。
+    const result = toSubmitResult(request);
+    return trail
+      ? { ...result, requestVersion: trail.submission.requestVersion, statusCode: 'pending' }
+      : result;
   }
 
   private async findRequestByOperationKey(
@@ -2673,6 +3067,7 @@ export class CorrectionApplicationService {
     applicationId: string,
     activityId: string,
     changeSet: CorrectionChangeSet,
+    completed: boolean,
   ): Promise<number> {
     if (changeSet.schemaVersion !== 3 || changeSet.segments.length === 0)
       throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
@@ -2730,7 +3125,9 @@ export class CorrectionApplicationService {
         checkInAt: change.checkInAt,
         checkOutAt: change.checkOutAt,
         resultCode: change.resultCode,
-        serviceHours: new Prisma.Decimal(decimalToCanonicalString(change.serviceHours)),
+        serviceHours: completed
+          ? closedSpanHours(change.checkInAt, change.checkOutAt)
+          : new Prisma.Decimal(decimalToCanonicalString(change.serviceHours)),
         payloadHash: this.pendingSegmentHash(change),
       });
     }

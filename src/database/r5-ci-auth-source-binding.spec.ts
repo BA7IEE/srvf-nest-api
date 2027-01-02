@@ -27,17 +27,24 @@ const identity = {
 
 // Test-only historical replay. Verify the complete checkout before selecting
 // the pinned prefix. Never change the live compiler or accept a caller catalog.
-function historical179() {
+function historicalBinding(count: 179 | 180 | 181) {
   const migrations = inventory.historicalMigrationSources(
     inventory.currentMigrationInventory(),
-    '20261230031000_activity_participation_intent_and_recruitment',
+    count === 179
+      ? '20261230031000_activity_participation_intent_and_recruitment'
+      : count === 180
+        ? '20261231140000_ordinary_settlement_withdrawal'
+        : '20270101031800_completed_correction_steps',
   );
   const hash = createHash('sha256').update(JSON.stringify(migrations)).digest('hex');
-  if (
-    migrations.length !== 179 ||
-    hash !== 'a1a0c1f83eaadbab8fb7b23f477fc23c9f42010cbcad99e835b4bbbb7aa4333e'
-  )
-    throw new Error('Unexpected historical 179 inventory');
+  const expected =
+    count === 179
+      ? 'a1a0c1f83eaadbab8fb7b23f477fc23c9f42010cbcad99e835b4bbbb7aa4333e'
+      : count === 180
+        ? '866fb3ba6a24b2396e01c93f63ec4894d1871da1a5b0b3f6087e84767cbcfd1b'
+        : 'a357b6b11eab3992687d2d65aec23e02bfda6b1ded06303d0baeb76b6e1fcf7b';
+  if (migrations.length !== count || hash !== expected)
+    throw new Error(`Unexpected historical ${count} inventory`);
   const historical = jest.spyOn(inventory, 'currentMigrationInventory').mockReturnValue({
     names: migrations.map((migration) => migration.name),
     count: migrations.length,
@@ -62,8 +69,10 @@ describe('disposable CI source binding, no database or authentication', () => {
       'ActivitySession',
       'HumanCorrectionJobItem',
     ]);
-    expect(historical179().base.functions).toHaveLength(207);
-    expect(built.base.functions).toHaveLength(208);
+    expect(historicalBinding(179).base.functions).toHaveLength(207);
+    expect(historicalBinding(180).base.functions).toHaveLength(208);
+    expect(historicalBinding(181).base.functions).toHaveLength(210);
+    expect(built.base.functions).toHaveLength(211);
     expect(
       built.base.functions.filter(
         (f) => f.signature === 'public.release_voided_v2_reversal_claims()',
@@ -163,7 +172,7 @@ describe('disposable CI source binding, no database or authentication', () => {
 
   describe('179 仅向原 Activity 目录追加本人确认列和对应约束', () => {
     const previous = withHistorical178(() => r5CiSourceBinding(identity));
-    const current = historical179();
+    const current = historicalBinding(179);
     const check = 'activity_owner_participation_intent_check';
     const buildRecord = (binding: typeof current) =>
       r5CiInstalledRecord(identity, binding, {
@@ -255,8 +264,8 @@ describe('disposable CI source binding, no database or authentication', () => {
   });
 
   describe('180 只在两份函数目录增加撤回回执保护', () => {
-    const previous = historical179();
-    const current = r5CiSourceBinding(identity);
+    const previous = historicalBinding(179);
+    const current = historicalBinding(180);
     const signature = 'public.aswr_immutable()';
     const receipt = (binding: typeof current) =>
       r5CiInstalledRecord(identity, binding, {
@@ -318,6 +327,184 @@ describe('disposable CI source binding, no database or authentication', () => {
     });
   });
 
+  describe('181 隔离认证只在两份函数目录加入更正步骤保护', () => {
+    const previous = historicalBinding(180);
+    const current = historicalBinding(181);
+    const guards = [
+      {
+        signature: 'public.check_correction_step_anchor()',
+        bodyHash: 'cf4937e9ceac4ae0ce9409505509f29dd02029ef9dbd488cfc9d3c6798415817',
+        before: 'public.attendance_punch_event_append_only_guard()',
+        after: 'public.cleanup_correction_pending_segment(text,text)',
+      },
+      {
+        signature: 'public.deny_correction_step_mutation()',
+        bodyHash: 'fbcd00843102cb2cbabd360b348a69678fdcb4621ec55e1d62e73389dec92b05',
+        before: 'public.d7_2_reject_mutation()',
+        after: 'public.e4_assert_complete(text,boolean)',
+      },
+    ];
+
+    it.each(['base', 'supplemental'] as const)('两项精确增量之外，%s 保留 180 全部字段', (key) => {
+      const functions = [...current[key].functions];
+      expect(functions).toHaveLength(210);
+      for (const { signature, bodyHash, before, after } of guards) {
+        const index = functions.findIndex((row) => row.signature === signature);
+        expect(index).toBeGreaterThan(0);
+        expect(functions[index - 1].signature).toBe(before);
+        expect(functions[index + 1].signature).toBe(after);
+        expect(functions.splice(index, 1)).toStrictEqual([
+          {
+            signature,
+            bodyHash,
+            owner: 'postgres',
+            language: 'plpgsql',
+            kind: 'f',
+            definer: false,
+            config: null,
+            acl: null,
+            volatility: 'v',
+            strict: false,
+            leakproof: false,
+            parallel: 'u',
+            set: false,
+            returnType: 'trigger',
+            argNames: null,
+            argModes: null,
+            allArgTypes: null,
+            defaults: '',
+            sqlBody: null,
+          },
+        ]);
+      }
+      expect({ ...current[key], functions }).toStrictEqual(previous[key]);
+    });
+
+    it('拒绝 180 与 181 互用目录和批准目标，未绑定保护不变', () => {
+      const client = {} as PrismaService;
+      const receipt = (binding: typeof current) =>
+        r5CiInstalledRecord(identity, binding, {
+          installationSha256: 'a'.repeat(64),
+          authenticationSha256: 'b'.repeat(64),
+        });
+      expect(current.unboundBodySha256).toBe(previous.unboundBodySha256);
+      expect(current.bodySha256).not.toBe(previous.bodySha256);
+      expect(current.catalogSha256).not.toBe(previous.catalogSha256);
+      for (const [a, b] of [
+        [previous, current],
+        [current, previous],
+      ]) {
+        const record = receipt(a);
+        const target = humanCorrectionTargetSha256(record);
+        expect(createHumanCorrectionTrustedConnection(client, record, target)).toBeTruthy();
+        expect(() => createHumanCorrectionTrustedConnection(client, receipt(b), target)).toThrow();
+        for (const key of ['baseCatalog', 'supplementalCatalog'] as const) {
+          const mixed = { ...record, source: { ...record.source, [key]: receipt(b).source[key] } };
+          expect(() => createHumanCorrectionTrustedConnection(client, mixed, target)).toThrow();
+        }
+      }
+    });
+  });
+
+  describe('182 只向可信登录开放固定更正操作，保留 181 的目录和安装记录', () => {
+    const previous = historicalBinding(181);
+    const current = r5CiSourceBinding(identity);
+    const executor = 'r5_review_executor_20270101';
+    const signature = 'public.r5_review_completed(text,text,text,text,jsonb)';
+
+    it.each(['base', 'supplemental'] as const)('核对 %s 的函数、权限和全部未变字段', (key) => {
+      const functions = [...current[key].functions];
+      expect(functions).toHaveLength(211);
+      const at = functions.findIndex((fn) => fn.signature === signature);
+      expect(functions[at - 1].signature).toBe('public.r5_correction_seal_phase(text,text)');
+      expect(functions[at + 1].signature).toBe('public.r5_sync_approved_input_items()');
+      expect(functions.splice(at, 1)).toStrictEqual([
+        {
+          signature,
+          owner: executor,
+          language: 'plpgsql',
+          kind: 'f',
+          definer: true,
+          config: ['search_path=pg_catalog, public, pg_temp'],
+          acl: `{${executor}=X/${executor},${R5_CI_ROLES.trusted}=X/${executor}}`,
+          volatility: 'v',
+          strict: false,
+          leakproof: false,
+          parallel: 'u',
+          set: false,
+          returnType: 'jsonb',
+          argNames: ['op', 'target_id', 'login_id', 'person_id', 'evidence'],
+          argModes: null,
+          allArgTypes: null,
+          defaults: 'op text, target_id text, login_id text, person_id text, evidence jsonb',
+          bodyHash: '172a6164089e9a1625c3621d73003597b84a0a87305c803a2e183336dadc3e65',
+          sqlBody: null,
+        },
+      ]);
+      // A host structuredClone changes the prototypes of Jest's catalog objects.
+      // Rebuild the independently pinned 181 input in this realm before editing ACLs.
+      const expected = historicalBinding(181)[key];
+      expect(expected).toStrictEqual(previous[key]);
+      if (key === 'base') {
+        for (const [name, fields] of [
+          ['User', 'id memberId status deletedAt'],
+          [
+            'AttendanceCorrectionRequest',
+            'id version baseClosureRevision statusCode requestHash submittedByUserId reviewedByUserId reviewedAt reviewNote',
+          ],
+        ]) {
+          const table = expected.tables.find((row) => row.name === name) as {
+            name: string;
+            columns: { name: string; acl: string | null }[];
+          };
+          for (const field of fields.split(' ')) {
+            const column = table.columns.find((row) => row.name === field)!;
+            const materializer = name === 'AttendanceCorrectionRequest' && field === 'id';
+            expect(column.acl).toBe(materializer ? '{r5_mat_writer_20261029_q1=w/postgres}' : null);
+            const prefix = materializer ? 'r5_mat_writer_20261029_q1=w/postgres,' : '';
+            column.acl = `{${prefix}${executor}=${field === 'id' ? 'rw' : 'r'}/postgres}`;
+          }
+        }
+      }
+      expect({ ...current[key], functions }).toStrictEqual(expected);
+    });
+
+    it('拒绝 181 的批准目标、目录混用和旧执行身份', () => {
+      const client = {} as PrismaService;
+      const receipt = (binding: typeof current) =>
+        r5CiInstalledRecord(identity, binding, {
+          installationSha256: 'a'.repeat(64),
+          authenticationSha256: 'b'.repeat(64),
+        });
+      const old = receipt(previous);
+      const next = receipt(current);
+      const target = humanCorrectionTargetSha256(next);
+      expect(current.unboundBodySha256).toBe(previous.unboundBodySha256);
+      expect(current.bodySha256).not.toBe(previous.bodySha256);
+      expect(createHumanCorrectionTrustedConnection(client, next, target)).toBeTruthy();
+      expect(() => createHumanCorrectionTrustedConnection(client, old, target)).toThrow();
+      expect(() =>
+        createHumanCorrectionTrustedConnection(client, next, humanCorrectionTargetSha256(old)),
+      ).toThrow();
+      for (const key of ['baseCatalog', 'supplementalCatalog'] as const) {
+        const source = { ...next.source, [key]: old.source[key] };
+        const mixed = {
+          ...next,
+          source: {
+            ...source,
+            expectedCatalogSha256: humanCorrectionCatalogSha256(
+              source.baseCatalog,
+              source.supplementalCatalog,
+            ),
+          },
+        };
+        expect(() =>
+          createHumanCorrectionTrustedConnection(client, mixed, humanCorrectionTargetSha256(mixed)),
+        ).toThrow();
+      }
+    });
+  });
+
   it('requires the exact department visibility check from the pinned Activity migration', () => {
     const { base } = r5CiSourceBinding(identity);
     const activity = base.tables.find((table) => table.name === 'Activity');
@@ -370,6 +557,8 @@ describe('disposable CI source binding, no database or authentication', () => {
     160,
     178,
     179,
+    180,
+    181,
     r5CiMigrationSources().findIndex((m) => m.name === '20261225010000_member_profile_revision'),
   ])('rejects migration source drift at index %s before building a binding', (index) => {
     const scratch = mkdtempSync(join(tmpdir(), 'r5-ci-source-'));
@@ -397,7 +586,7 @@ describe('disposable CI source binding, no database or authentication', () => {
     const frozen = JSON.parse(
       readFileSync(join(process.cwd(), 'test/fixtures/r5-ci-source-catalog.json'), 'utf8'),
     ) as { catalogs: { base: { functions: Record<string, unknown>[] } } };
-    const built = historical179();
+    const built = historicalBinding(179);
     const added = new Set([
       'public.release_voided_v2_reversal_claims()',
       'public.srvf_advance_member_profile_revision()',

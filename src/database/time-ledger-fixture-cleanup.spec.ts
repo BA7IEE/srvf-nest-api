@@ -17,14 +17,17 @@ jest.mock('node:fs', () => ({
 
 const table = 'CorrectionWritePhase';
 const trigger = 'r5_phase_no_truncate';
+const stepGuard = { table: 'AttendanceCorrectionStep', trigger: 'acs_no_truncate' };
 
 // Transport model only: real fixture guards and orchestration, without a database.
-function transactionDouble(enabled: string | null = 'O') {
+function transactionDouble(enabled: string | null = 'O', guard = { table, trigger }) {
   const client = {
     $queryRawUnsafe: jest.fn().mockResolvedValue([{ db: deriveTestDbName(), srv: null }]),
     $queryRaw: jest.fn((_sql: TemplateStringsArray, ...values: unknown[]) => {
-      if (values[0] === trigger && values[1] === table) return Promise.resolve([{ enabled }]);
-      if (values[0] === table && values[1] === trigger) return Promise.resolve([{ enabled }]);
+      if (values[0] === guard.trigger && values[1] === guard.table)
+        return Promise.resolve([{ enabled }]);
+      if (values[0] === guard.table && values[1] === guard.trigger)
+        return Promise.resolve([{ enabled }]);
       return Promise.resolve([]);
     }),
     $executeRawUnsafe: jest.fn().mockResolvedValue(0),
@@ -158,6 +161,84 @@ describe('phase trigger in controlled test fixture cleanup (no database)', () =>
     expect(after).toContain("WHEN 'R' THEN 'ENABLE REPLICA' WHEN 'A' THEN 'ENABLE ALWAYS'");
     expect(after).toContain('Fixture trigger restoration failed');
     expect(() => timeLedgerFixtureTriggerSql('business')).toThrow();
+  });
+
+  it('registers only the correction step truncate guard once in both lists', () => {
+    const { before, after } = timeLedgerFixtureTriggerSql();
+    const { table, trigger } = stepGuard;
+    expect(before.split(`('${table}','${trigger}')`)).toHaveLength(2);
+    expect(
+      after.split(`(item->>'table'='${table}' AND item->>'trigger'='${trigger}')`),
+    ).toHaveLength(2);
+    for (const sql of [before, after]) {
+      expect(sql.split(table)).toHaveLength(2);
+      expect(sql).not.toContain('acs_immutable');
+    }
+  });
+
+  it.each([
+    ['O', 'ENABLE'],
+    ['A', 'ENABLE ALWAYS'],
+    ['R', 'ENABLE REPLICA'],
+    ['D', 'DISABLE'],
+  ])(
+    'restores correction step state %s without touching UPDATE or DELETE',
+    async (state, clause) => {
+      const { tx, client } = transactionDouble(state, stepGuard);
+      const { table, trigger } = stepGuard;
+      const disable = `ALTER TABLE "${table}" DISABLE TRIGGER "${trigger}"`;
+      await withTimeLedgerFixtureCleanup(tx, (inner) => {
+        expect(inner).toBe(tx);
+        expect(client.$executeRawUnsafe.mock.calls).toEqual([[disable]]);
+        return Promise.resolve();
+      });
+      expect(client.$executeRawUnsafe.mock.calls).toEqual([
+        [disable],
+        [`ALTER TABLE "${table}" ${clause} TRIGGER "${trigger}"`],
+      ]);
+      expect(client.$queryRaw.mock.calls.at(-1)?.slice(1)).toEqual([table, trigger]);
+    },
+  );
+
+  it.each([null, 'unknown'])('refuses a missing or invalid correction guard %s', async (state) => {
+    const { tx, client } = transactionDouble(state, stepGuard);
+    const cleanup = jest.fn();
+    await expect(withTimeLedgerFixtureCleanup(tx, cleanup)).rejects.toThrow();
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(client.$executeRawUnsafe).not.toHaveBeenCalled();
+  });
+
+  it('rejects correction cleanup when the trigger did not return to its original state', async () => {
+    const { tx, client } = transactionDouble('O', stepGuard);
+    client.$queryRaw.mockImplementation((_sql, ...values) => {
+      if (values[0] === stepGuard.trigger) return Promise.resolve([{ enabled: 'O' }]);
+      if (values[0] === stepGuard.table) return Promise.resolve([{ enabled: 'D' }]);
+      return Promise.resolve([]);
+    });
+    await expect(withTimeLedgerFixtureCleanup(tx, () => Promise.resolve())).rejects.toThrow(
+      'Fixture trigger restoration failed',
+    );
+  });
+
+  it('rejects a non-test connection before handling correction steps', async () => {
+    const { tx, client } = transactionDouble('O', stepGuard);
+    client.$queryRawUnsafe.mockResolvedValue([{ db: 'business', srv: null }]);
+    const cleanup = jest.fn();
+    await expect(withTimeLedgerFixtureCleanup(tx, cleanup)).rejects.toThrow();
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(client.$queryRaw).not.toHaveBeenCalled();
+    expect(client.$executeRawUnsafe).not.toHaveBeenCalled();
+  });
+
+  it('propagates a correction cleanup error for rollback of the same transaction', async () => {
+    const { tx, client } = transactionDouble('O', stepGuard);
+    const failure = new Error('rolled back by caller');
+    await expect(withTimeLedgerFixtureCleanup(tx, () => Promise.reject(failure))).rejects.toBe(
+      failure,
+    );
+    expect(client.$executeRawUnsafe.mock.calls).toEqual([
+      ['ALTER TABLE "AttendanceCorrectionStep" DISABLE TRIGGER "acs_no_truncate"'],
+    ]);
   });
 
   it('uses registered stdin intent and rejects mismatched live identity without a DATABASE_URL', async () => {

@@ -34,13 +34,17 @@ const payload: HumanCorrectionJobPayload = {
   sourceProofHash: 'proof',
   segmentCount: 1000,
 };
-function fixture() {
+function fixture(review?: (values: unknown[]) => unknown) {
   const client = {};
   const profile = pureHumanAuthority(client),
     store = pureHumanItemStore(profile, payload);
   const query = jest.fn((input: unknown, ...values: unknown[]) => {
     const p = profile.query(input);
     if (p.handled) return Promise.resolve(p.value);
+    if (review && profile.sql(input).includes('public.r5_review_completed(')) {
+      profile.requireP();
+      return Promise.resolve([{ result: review(values) }]);
+    }
     const locked = store.lockQuery(input, values);
     if (locked.handled) return Promise.resolve(locked.value);
     if (profile.sql(input).includes('FROM "ActivityBatchJob"'))
@@ -78,6 +82,70 @@ function fixture() {
 }
 
 describe('Human protected Item authority (pure model, NOT PG authentication)', () => {
+  it('审核固定操作逐次核验，使用同一事务和参数，返回 caller 后才交付结果', async () => {
+    const operations: unknown[][] = [];
+    const f = fixture((values) => {
+      operations.push(values);
+      if (values[0] === 'steps') return [{ createdAt: '2027-01-01T04:03:02.001' }];
+      if (values[0] === 'append') return 0;
+      return true;
+    });
+    const entry = {
+      correctionRequestId: 'request',
+      activityId: 'activity',
+      settlementRunId: 'run',
+      baseSettlementVersionId: 'base',
+      baseClosureRevision: 1,
+      requestVersion: 0,
+      stageCode: 'submit',
+      actionCode: 'submit',
+      runStatus: 'correction_open',
+      actorUserId: 'login',
+      actorMemberId: 'person',
+      operationHash: 'a'.repeat(64),
+    };
+    await expect(f.authority.lockReviewerInTx(f.tx, 'login', 'person')).resolves.toBe(true);
+    await expect(f.authority.currentPrimaryInTx(f.tx, 'person', 'dept')).resolves.toBe(true);
+    await expect(f.authority.readStepsInTx(f.tx, 'request')).resolves.toEqual([
+      { createdAt: new Date('2027-01-01T04:03:02.001Z') },
+    ]);
+    await expect(
+      f.authority.priorReviewInTx(f.tx, 'activity', 'login', 'person', 'final'),
+    ).resolves.toBe(true);
+    await f.authority.appendStepInTx(f.tx, entry);
+    expect(operations).toEqual([
+      ['identity', null, 'login', 'person', null],
+      ['primary', 'dept', null, 'person', null],
+      ['steps', 'request', null, null, null],
+      ['prior-final', 'activity', 'login', 'person', null],
+      ['append', 'request', 'login', 'person', JSON.stringify(entry)],
+    ]);
+    expect(f.profile.qualification).toHaveBeenCalledTimes(5);
+    expect(f.profile.qualification.mock.calls.every(([tx]) => tx === f.tx)).toBe(true);
+    expect(f.profile.state.identities).toEqual(
+      operations.flatMap(() => ['pure_caller', 'pure_authority', 'pure_caller']),
+    );
+    expect(f.profile.state.currentRole).toBe('pure_caller');
+  });
+
+  it('目录拒绝、会话变化、异常结果和恢复失败均不转普通路径', async () => {
+    const run = jest.fn().mockReturnValue(true);
+    const f = fixture(run);
+    const call = () => f.authority.readStepsInTx(f.tx, 'request');
+    f.profile.qualification.mockRejectedValueOnce(new Error('refused'));
+    await expect(call()).rejects.toBeInstanceOf(HumanCorrectionAuthorityUnavailableError);
+    f.profile.state.sessionRole = 'untrusted';
+    await expect(call()).rejects.toBeInstanceOf(HumanCorrectionAuthorityUnavailableError);
+    expect(run).not.toHaveBeenCalled();
+    f.profile.state.sessionRole = f.profile.binding.sessionRole.name;
+    await expect(call()).rejects.toBeInstanceOf(HumanCorrectionAuthorityUnavailableError);
+    expect(f.profile.state.currentRole).toBe('pure_caller');
+    f.profile.state.restoreFails = true;
+    run.mockReturnValueOnce([]);
+    await expect(call()).rejects.toThrow();
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses missing trusted connection before SQL or Item writes', async () => {
     const f = fixture(),
       disabled = new HumanCorrectionItemAuthority();

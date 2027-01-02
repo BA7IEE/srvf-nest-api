@@ -9,6 +9,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { ActivityTimeCorrectionAccessService } from './activity-time-correction-access.service';
 import { ActivityTimeCorrectionBackgroundService } from './activity-time-correction-background.service';
+import { reviewFingerprint } from './correction-steps';
 import { ActivityTimeCorrectionCommandService } from './activity-time-correction-command.service';
 import {
   CorrectionApplicationService,
@@ -51,6 +52,12 @@ function targetFixture() {
     correctionRequest: {
       id: requestId,
       activityId,
+      activity: { statusCode: 'published' },
+      baseClosureRevision: 1,
+      version: 3,
+      submittedByUserId: 'author',
+      reviewedByUserId: originalActor.id,
+      reviewNote: '核对通过',
       settlementRunId: 'run-original',
       baseSettlementVersionId: dto.expectedBaseSettlementVersionId,
       requestHash: 'a'.repeat(64),
@@ -278,9 +285,11 @@ async function fixture(disabled = false) {
       },
     ),
   };
+  const readSteps = jest.fn<Promise<object[]>, []>().mockResolvedValue([]);
   const tx = {
     activityBatchJob: jobs,
     humanCorrectionJobItem: items,
+    attendanceCorrectionStep: { findMany: readSteps },
     correctionApplication: {
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(where.id === state.target.id ? structuredClone(state.target) : null),
@@ -303,6 +312,13 @@ async function fixture(disabled = false) {
       const modeled = profile.query(input);
       if (modeled.handled) return Promise.resolve(modeled.value);
       const query = rawQuery(input, values);
+      if (query.sql.includes('public.r5_review_completed(')) {
+        profile.requireP();
+        expect(query.values).toEqual(['steps', requestId, null, null, null]);
+        return readSteps().then((rows) => [
+          { result: rows.map((row) => ({ ...row, createdAt: '2027-01-01T00:00:00.000' })) },
+        ]);
+      }
       if (query.sql.includes('FROM "HumanCorrectionJobItem"')) {
         profile.requireP();
         return Promise.resolve(
@@ -475,6 +491,191 @@ async function fixture(disabled = false) {
     item,
   };
 }
+
+describe('已完结活动的更正任务只能凭当时的完整两审继续', () => {
+  const denied = { biz: BizCode.CORRECTION_APPLY_STATUS_INVALID };
+  const steps = () => {
+    const request = targetFixture().correctionRequest;
+    const common = {
+      correctionRequestId: requestId,
+      activityId,
+      settlementRunId: request.settlementRunId,
+      baseClosureRevision: request.baseClosureRevision,
+      baseSettlementVersionId: request.baseSettlementVersionId,
+      runStatus: 'correction_open',
+    };
+    return [
+      {
+        ...common,
+        actorUserId: request.submittedByUserId,
+        actorMemberId: 'applicant-member',
+        stageCode: 'submit',
+        actionCode: 'submit',
+        requestVersion: 0,
+        previousVersion: null,
+        previousAction: null,
+        note: null,
+        operationHash: request.requestHash,
+      },
+      {
+        ...common,
+        actorUserId: 'first',
+        actorMemberId: 'first-member',
+        stageCode: 'first',
+        actionCode: 'approve',
+        requestVersion: 1,
+        previousVersion: 0,
+        previousAction: 'submit',
+        note: '一审通过',
+        operationHash: reviewFingerprint('first', activityId, requestId, 0, 'approve', '一审通过'),
+      },
+      {
+        ...common,
+        actorUserId: originalActor.id,
+        actorMemberId: originalActor.memberId,
+        stageCode: 'final',
+        actionCode: 'approve',
+        requestVersion: 2,
+        previousVersion: 1,
+        previousAction: 'approve',
+        note: request.reviewNote,
+        operationHash: reviewFingerprint(
+          originalActor.id,
+          activityId,
+          requestId,
+          1,
+          'approve',
+          request.reviewNote,
+        ),
+      },
+    ];
+  };
+
+  it.each([0, 1, 2])('仅有 %i 步且旧申请显示处理中，不能据此新建任务', async (count) => {
+    const f = await fixture();
+    f.state.target.correctionRequest.activity.statusCode = 'completed';
+    f.tx.attendanceCorrectionStep.findMany.mockResolvedValue(steps().slice(0, count));
+    await expect(f.enqueue()).rejects.toMatchObject(denied);
+    expect(f.state.job).toBeNull();
+    expect(f.state.item).toBeNull();
+    expect(f.commitCommand).not.toHaveBeenCalled();
+  });
+
+  it.each(['pending', 'processing'] as const)(
+    '旧任务 %s 缺两审不启动、不补造失败，不推进受保护的执行轮次',
+    async (status) => {
+      const f = await fixture();
+      await f.enqueue();
+      f.state.target.correctionRequest.activity.statusCode = 'completed';
+      const claim = f.claim();
+      f.item().statusCode = status;
+      if (status === 'processing') f.item().attempts = 1;
+      const original = structuredClone(f.state);
+      await expect(f.service.process(claim)).resolves.toBe(false);
+      await expect(f.detail()).resolves.toMatchObject({
+        applied: false,
+        completedUnits: 0,
+        retryAllowed: false,
+      });
+      await expect(f.retry()).rejects.toMatchObject(denied);
+      expect(f.commitCommand).not.toHaveBeenCalled();
+      expect(f.items.updateMany).not.toHaveBeenCalled();
+      expect(f.jobs.updateMany).not.toHaveBeenCalled();
+      expect(f.state).toEqual(original);
+    },
+  );
+
+  it('旧任务已确认未生效，缺两审时能查原失败但不给重试入口', async () => {
+    const f = await fixture();
+    const receipt = await f.enqueue();
+    f.item().statusCode = 'processing';
+    await expect(f.service.process(f.claim())).resolves.toBe(false);
+    await expect(f.detail()).resolves.toMatchObject({ stage: 'failed', retryAllowed: true });
+    f.state.target.correctionRequest.activity.statusCode = 'completed';
+    const original = structuredClone(f.state);
+    expect(f.commitCommand).not.toHaveBeenCalled();
+    const failed = { jobId: receipt.jobId, stage: 'failed', applied: false, retryAllowed: false };
+    await expect(f.detail()).resolves.toMatchObject(failed);
+    await expect(f.enqueue()).resolves.toMatchObject(failed);
+    await expect(f.retry()).rejects.toMatchObject(denied);
+    expect(f.state).toEqual(original);
+  });
+
+  it('旧单已生效可用原键读回，原账及意见不变，不为旧单补写步骤', async () => {
+    const f = await fixture();
+    const receipt = await f.enqueue();
+    f.applied();
+    f.state.target.correctionRequest.activity.statusCode = 'completed';
+    const original = structuredClone(f.state);
+    const success = { jobId: receipt.jobId, stage: 'applied', applied: true, retryAllowed: false };
+    await expect(f.detail()).resolves.toMatchObject(success);
+    await expect(f.enqueue()).resolves.toMatchObject(success);
+    await expect(f.retry()).rejects.toMatchObject(denied);
+    expect(f.tx.attendanceCorrectionStep.findMany).not.toHaveBeenCalled();
+    expect(f.state).toEqual(original);
+    expect(f.domain.commit).not.toHaveBeenCalled();
+  });
+
+  it('缺步骤的旧批次已入账但没有原任务，不能据终态补建成功任务', async () => {
+    const f = await fixture();
+    f.applied();
+    f.state.target.correctionRequest.activity.statusCode = 'completed';
+    const original = structuredClone(f.state);
+    await expect(f.enqueue()).rejects.toMatchObject(denied);
+    expect(f.state).toEqual(original);
+    expect(f.items.create).not.toHaveBeenCalled();
+  });
+
+  it('两审同一前驱才允许原任务继续，确认未生效后沿用原重试规则', async () => {
+    const f = await fixture();
+    f.state.target.correctionRequest.activity.statusCode = 'completed';
+    f.tx.attendanceCorrectionStep.findMany.mockResolvedValue(steps());
+    const original = await f.enqueue();
+    f.domain.commit.mockRejectedValueOnce(new Error('commit failed'));
+    await expect(f.service.process(f.claim())).resolves.toBe(false);
+    expect(f.domain.commit).toHaveBeenCalledTimes(1);
+    await expect(f.detail()).resolves.toMatchObject({ stage: 'failed', retryAllowed: true });
+    await expect(f.retry()).resolves.toMatchObject({
+      jobId: original.jobId,
+      stage: 'queued',
+      attempt: 2,
+    });
+    expect(f.jobs.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('仅执行凭据标记失败而任务仍在核实，读写都不得允许重试', async () => {
+    const f = await fixture();
+    f.state.target.correctionRequest.activity.statusCode = 'completed';
+    f.tx.attendanceCorrectionStep.findMany.mockResolvedValue(steps());
+    await f.enqueue();
+    f.claim();
+    Object.assign(f.item(), { statusCode: 'failed', lastErrorCode: UNAPPLIED });
+    const original = structuredClone(f.state);
+    await expect(f.detail()).resolves.toMatchObject({ stage: 'verifying', retryAllowed: false });
+    await expect(f.retry()).rejects.toMatchObject(denied);
+    expect(f.state).toEqual(original);
+  });
+
+  it.each(['enqueue', 'retry'] as const)(
+    '完结后 %s 等原任务凭据时失权，不发回执也不推进重试轮次',
+    async (operation) => {
+      const f = await fixture();
+      f.state.target.correctionRequest.activity.statusCode = 'completed';
+      f.tx.attendanceCorrectionStep.findMany.mockResolvedValue(steps());
+      await f.enqueue();
+      f.item().statusCode = 'processing';
+      await expect(f.service.process(f.claim())).resolves.toBe(false);
+      await expect(f.detail()).resolves.toMatchObject({ stage: 'failed', retryAllowed: true });
+      const before = structuredClone(f.state);
+      const lost = new BizException(BizCode.RBAC_FORBIDDEN);
+      f.access.authorizeCommit.mockResolvedValueOnce(originalActor).mockRejectedValueOnce(lost);
+      await expect(f[operation]()).rejects.toBe(lost);
+      expect(f.state).toEqual(before);
+      expect(f.commitCommand).not.toHaveBeenCalled();
+      expect(f.jobs.create).toHaveBeenCalledTimes(1);
+    },
+  );
+});
 
 describe('Human correction durable acceptance and recovery (no database)', () => {
   it('refuses durable acceptance while the existing settlement gate is closed, before any job or transaction write', async () => {

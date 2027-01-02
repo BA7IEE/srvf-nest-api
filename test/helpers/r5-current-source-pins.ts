@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { currentMigrationInventory } from './migration-inventory';
 
 /** Expected definitions come from frozen migration bytes, never the installed catalog. */
-export function r5CurrentE4SourcePins() {
+function currentSource() {
   const { migrations, count } = currentMigrationInventory();
   const source = migrations.find(
     (migration) => migration.name === '20261214210000_manual_contribution_recognition',
@@ -23,7 +23,12 @@ export function r5CurrentE4SourcePins() {
       ),
   ];
   if (matches.length !== 1) throw new Error('R5_CURRENT_E4_DEFINITION_AMBIGUOUS');
-  return { count, pin: createHash('md5').update(matches[0][2]).digest('hex') };
+  return { count, migrations, pin: createHash('md5').update(matches[0][2]).digest('hex') };
+}
+
+export function r5CurrentE4SourcePins() {
+  const { count, pin } = currentSource();
+  return { count, pin };
 }
 
 /** Complete frozen physical table set; the migration ledger is the only exclusion. */
@@ -39,7 +44,8 @@ export function r5CurrentBusinessTableNames(
   const manifest = JSON.parse(bytes.toString('utf8')) as { tables: string[] };
   const names = manifest.tables.filter((name) => name !== '_prisma_migrations').sort();
   if (profile === 'current') {
-    const { count } = r5CurrentE4SourcePins();
+    const { count, migrations } = currentSource();
+    const hasSteps = migrations.some((m) => m.name === '20270101031800_completed_correction_steps');
     const retiredAttendanceTables = new Set([
       'AttendanceRecord',
       'AttendanceSheet',
@@ -52,6 +58,7 @@ export function r5CurrentBusinessTableNames(
       'UserLoginSecurity',
       'MemberAccountGrantItem',
       ...(count >= 180 ? ['AttendanceSettlementWithdrawalReceipt'] : []),
+      ...(hasSteps ? ['AttendanceCorrectionStep'] : []),
     ].sort();
   }
   if (profile === 'current155') return names;

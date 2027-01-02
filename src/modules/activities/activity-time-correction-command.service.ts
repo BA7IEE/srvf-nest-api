@@ -10,6 +10,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
+import { reviewFingerprint } from './correction-steps';
 import { fingerprintMetricEnvelope } from './activity-metric-definition';
 import {
   presentActivityTimeCorrectionCommit,
@@ -82,14 +83,14 @@ export class ActivityTimeCorrectionCommandService {
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ) {
-    const operationHash = fingerprintMetricEnvelope('attendance-correction-human-review-v1', {
-      actorUserId: user.id,
+    const operationHash = reviewFingerprint(
+      user.id,
       activityId,
       requestId,
-      expectedRequestVersion: dto.expectedRequestVersion,
-      actionCode: dto.actionCode,
-      note: dto.note ?? null,
-    }).definitionHash;
+      dto.expectedRequestVersion,
+      dto.actionCode,
+      dto.note ?? null,
+    );
     const outcome = await this.corrections.review(
       { correctionRequestId: requestId, actionCode: dto.actionCode, note: dto.note, operationHash },
       user,

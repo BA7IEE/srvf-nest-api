@@ -80,7 +80,6 @@ import { ActivityTimeAllocationService } from './activity-time-allocation.servic
 import { ActivityTimeSettlementAccessService } from './activity-time-settlement-access.service';
 import { ActivityTimeCorrectionAccessService } from './activity-time-correction-access.service';
 import { AppManagedActivityTimeCorrectionJobsController } from './controllers/app-managed-activity-time-correction-jobs.controller';
-import { ActivityTimeCorrectionQueryService } from './activity-time-correction-query.service';
 import { ActivityTimeSettlementAuditRecorder } from './activity-time-settlement-audit-recorder';
 import { ActivityTimeSettlementQueryService } from './activity-time-settlement-query.service';
 import { ActivityTimeSettlementService } from './activity-time-settlement.service';
@@ -339,7 +338,6 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
     ActivityTimeCorrectionAccessService,
     HumanCorrectionItemAuthority,
     ...humanCorrectionHttpProviders,
-    ActivityTimeCorrectionQueryService,
     ActivityTimeSettlementAuditRecorder,
     ActivityTimeSettlementQueryService,
     ActivityTimeSettlementService,
