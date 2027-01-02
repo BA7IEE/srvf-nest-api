@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import {
   deployPreRetirementMigrations,
   PRE_RETIREMENT_MIGRATION_COUNT,
@@ -46,9 +47,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-qtA',

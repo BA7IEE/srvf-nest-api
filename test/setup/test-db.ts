@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 import { deriveTemplateTestDbName, deriveTestDbName, deriveWorkerTestDbName } from './worktree-db';
 import { assertNamedTestDatabaseScope } from './test-run-scope';
 import {
@@ -8,7 +8,15 @@ import {
   r5CiDatabaseName,
 } from './r5-ci-instance-scope';
 
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
+import {
+  assertInstanceUrl,
+  composePostgres,
+  instanceReceipt,
+  postgresCall,
+  postgresExec,
+  runtimeTarget,
+  verifyTestPostgres,
+} from './test-postgres';
 
 // psql() 恒连容器内的维护库 postgres(不能 DROP 自己正连着的库)。
 // 下方 assertLocalPostgresServer() 拿它做逐字比对的预期值。
@@ -37,7 +45,7 @@ const ALLOWED_DB_HOSTS: readonly string[] = [
   '::1',
   'postgres',
   'db',
-  POSTGRES_CONTAINER,
+  composePostgres,
   'host.docker.internal',
 ];
 
@@ -92,6 +100,8 @@ export function assertTestDatabaseUrl(url: string | undefined): void {
     );
   }
 
+  const port = verifyTestPostgres(runtimeTarget());
+  if (port) assertInstanceUrl(url, port, deriveTestDbName());
   const actualDbName = decodeURIComponent(parsed.pathname).replace(/^\/+/, '');
   const expectedDbName = deriveTestDbName();
   if (actualDbName !== expectedDbName) {
@@ -180,6 +190,16 @@ export async function assertConnectedTestDatabase(
     await assertR5CiOwnerConnection(client);
     return;
   }
+  if (runtimeTarget() !== composePostgres) {
+    assertDroppableTestDbName(expectedDbName);
+    assertNamedTestDatabaseScope([expectedDbName]);
+    const receipt = instanceReceipt();
+    const identity = await client.$queryRawUnsafe<Array<{ cluster: string }>>(
+      'SELECT system_identifier::text AS cluster FROM pg_catalog.pg_control_system()',
+    );
+    if (identity.length !== 1 || identity[0].cluster !== receipt.cluster)
+      throw new Error('连接不属于已核实的专库实例');
+  }
   const rows = await client.$queryRawUnsafe<Array<{ db: string; srv: string | null }>>(
     'SELECT current_database() AS db, host(inet_server_addr()) AS srv',
   );
@@ -205,29 +225,15 @@ export async function assertConnectedTestDatabase(
   }
 }
 
-// docker exec 这条链路的等价求证:先确认 docker 引擎在本机(DOCKER_HOST 可以把
-// `docker exec` 指到一台远程主机上 —— 那样容器名再对也没用),再向容器内的
-// Postgres 问一次它是谁。结果按进程记忆,不给每条 psql() 加往返。
-let localPostgresVerified = false;
+// Recheck on every lifecycle call, including teardown after environment changes.
 export function assertLocalPostgresServer(): void {
-  if (localPostgresVerified) return;
-
-  const dockerHost = process.env.DOCKER_HOST;
-  if (dockerHost) {
-    const local =
-      dockerHost.startsWith('unix://') ||
-      dockerHost.startsWith('npipe://') ||
-      /^tcp:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/i.test(dockerHost);
-    if (!local) {
-      throw new Error(
-        `DOCKER_HOST='${dockerHost}' 指向非本机的 docker 引擎 —— ` +
-          `拒绝通过它对容器 ${POSTGRES_CONTAINER} 执行建库/删库操作。`,
-      );
-    }
+  const target = runtimeTarget();
+  if (target !== composePostgres) {
+    assertTestDatabaseUrl(process.env.DATABASE_URL);
+    return;
   }
-
   const out = execSync(
-    `docker exec ${POSTGRES_CONTAINER} psql -U postgres -d ${MAINTENANCE_DB} ` +
+    `docker exec ${runtimeTarget()} psql -U postgres -d ${MAINTENANCE_DB} ` +
       `-tAc "SELECT current_database() || '|' || coalesce(host(inet_server_addr()), '')"`,
     { encoding: 'utf-8' },
   ).trim();
@@ -239,16 +245,36 @@ export function assertLocalPostgresServer(): void {
   }
   if (srv !== '' && !isNonPublicAddress(srv)) {
     throw new Error(
-      `容器 ${POSTGRES_CONTAINER} 内的 psql 连到了公网地址 '${srv}' —— 拒绝执行建库/删库操作`,
+      `容器 ${runtimeTarget()} 内的 psql 连到了公网地址 '${srv}' —— 拒绝执行建库/删库操作`,
     );
   }
-  localPostgresVerified = true;
 }
 
 function psql(sql: string, timeout?: number): string {
+  if (runtimeTarget() !== composePostgres) {
+    const call = postgresCall([
+      ...postgresExec(MAINTENANCE_DB, false),
+      'psql',
+      '-X',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'postgres',
+      '-d',
+      MAINTENANCE_DB,
+      '-tAc',
+      sql.replaceAll('\\"', '"'),
+    ]);
+    return execFileSync(call.file, call.args, {
+      env: call.env,
+      encoding: 'utf8',
+      timeout: timeout ?? 30000,
+      stdio: 'pipe',
+    }).trim();
+  }
   assertLocalPostgresServer();
   return execSync(
-    `docker exec ${POSTGRES_CONTAINER} psql -U postgres -d ${MAINTENANCE_DB} -tAc "${sql}"`,
+    `docker exec ${runtimeTarget()} psql -U postgres -d ${MAINTENANCE_DB} -tAc "${sql}"`,
     {
       encoding: 'utf-8',
       ...(timeout === undefined ? {} : { timeout, stdio: 'pipe' as const }),
@@ -260,27 +286,31 @@ function psql(sql: string, timeout?: number): string {
 // 通过 docker exec 容器内 psql / createdb,与 npm script `db:test:init` 行为一致。
 // 模板库 = checkout 级派生名(主仓 'app_test';linked worktree 'app_test_<slug>_<hash6>'),
 // globalSetup 对它跑 migrate deploy,worker 库按它克隆。
-export function ensureTemplateDatabaseExists(): string {
+export function ensureTemplateDatabaseExists() {
   const templateName = deriveTemplateTestDbName();
-  let probeOutput = '';
-  try {
-    probeOutput = psql(`SELECT 1 FROM pg_database WHERE datname='${templateName}'`);
-  } catch (err) {
-    throw new Error(
-      `无法连接 Postgres 容器 ${POSTGRES_CONTAINER}。请先执行 \`docker compose up -d\` 等待 healthy。\n原始错误: ${(err as Error).message}`,
-    );
-  }
-
-  if (probeOutput !== '1') {
-    execSync(`docker exec ${POSTGRES_CONTAINER} createdb -U postgres ${templateName}`, {
+  assertNamedTestDatabaseScope([templateName]);
+  const result = psql(`SELECT 1 FROM pg_database WHERE datname='${templateName}'`);
+  if (result === '') {
+    if (
+      runtimeTarget() !== composePostgres &&
+      psql("SELECT count(*) FROM pg_roles WHERE rolname <> 'postgres' AND rolname !~ '^pg_'") !==
+        '0'
+    )
+      throw new Error('非空专属实例，拒绝接管角色');
+    const call = postgresCall([
+      ...postgresExec(templateName, false),
+      'createdb',
+      '-U',
+      'postgres',
+      templateName,
+    ]);
+    execFileSync(call.file, call.args, {
+      env: call.env,
       stdio: 'inherit',
     });
-  }
-  return templateName;
+  } else if (result !== '1') throw new Error('模板状态不明');
+  return { name: templateName, fresh: result === '' };
 }
-
-// 兼容旧名(reset-test-db-cli.ts 等调用点):语义 = 确保模板库存在。
-export const ensureTestDatabaseExists = ensureTemplateDatabaseExists;
 
 function connectionCount(dbName: string): string {
   return psql(
@@ -343,7 +373,7 @@ function dropConnectionSnapshot(dbName: string): { blocked: boolean; summary: st
 
 function inspectHint(dbName: string): string {
   return (
-    `  docker exec ${POSTGRES_CONTAINER} psql -U postgres ` +
+    `  docker exec ${runtimeTarget()} psql -U postgres ` +
     `-c "SELECT pid, application_name, state FROM pg_stat_activity WHERE datname='${dbName}'"`
   );
 }

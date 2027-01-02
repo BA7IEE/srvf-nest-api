@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import type { INestApplication } from '@nestjs/common';
 import { Role, UserStatus } from '@prisma/client';
 import { execFileSync } from 'child_process';
@@ -12,7 +13,6 @@ import { deriveTestDbName } from '../setup/worktree-db';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
 const MIGRATION_PATH = 'prisma/migrations/20260719160335_insurance_constraints/migration.sql';
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
 const REQUIRED_FROM = new Date('2099-06-10T00:00:00.000Z');
 const REQUIRED_THROUGH = new Date('2099-06-11T00:00:00.000Z');
 const COVERAGE_START = new Date('2099-01-01T00:00:00.000Z');
@@ -111,9 +111,7 @@ function runPsql(sql: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-q',

@@ -1,3 +1,4 @@
+import { postgresCall, runtimeTarget, verifyTestPostgres } from '../setup/test-postgres';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Prisma } from '@prisma/client';
@@ -342,11 +343,24 @@ function logErrorReason(error: unknown, fallback: LogReason): LogReason {
   return fallback;
 }
 export async function dockerLogs(since: string, until: string): Promise<string> {
-  const result = await runFile(
-    'docker',
-    ['logs', '--since', since, '--until', until, 'u-nest-api-postgres'],
-    { encoding: 'utf8', maxBuffer: byteLimit, timeout: 5000, killSignal: 'SIGKILL' },
-  );
+  const id = runtimeTarget();
+  const port = verifyTestPostgres(id);
+  const call = postgresCall([
+    ...(port ? ['--host', process.env.DOCKER_HOST!] : []),
+    'logs',
+    '--since',
+    since,
+    '--until',
+    until,
+    id,
+  ]);
+  const result = await runFile(call.file, call.args, {
+    env: call.env,
+    encoding: 'utf8',
+    maxBuffer: byteLimit,
+    timeout: 5000,
+    killSignal: 'SIGKILL',
+  });
   if (result.stdout && result.stderr) throw new Error('E4_LOG_STREAM');
   const text = result.stderr || result.stdout;
   if (Buffer.byteLength(text) > byteLimit) throw new Error('E4_LOG_INPUT');

@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
@@ -17,7 +18,6 @@ import { deriveWorkerTestDbName } from '../setup/worktree-db';
 
 // A3 的两类证明必须彼此独立：第一组在当前 DB 验证持久层合同；第二组真实重放 A2 世代，
 // 验证 preflight 不会把非空未知 Family Version 静默纳入新生命周期。
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
 const SCRATCH_WORKER_ID = 91;
 const A2_MIGRATION_COUNT = 101;
 const CURRENT_MIGRATION_COUNT = currentMigrationInventory().count;
@@ -82,9 +82,7 @@ function runPsql(databaseName: string, sql: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(databaseName),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -107,9 +105,7 @@ function runPsqlFailure(databaseName: string, sql: string): string {
   const result = spawnSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(databaseName),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -145,10 +141,14 @@ function recreateEmptyScratchDatabase(): string {
   const databaseName = deriveWorkerTestDbName(SCRATCH_WORKER_ID);
   assertDroppableTestDbName(databaseName);
   dropWorkerDatabase(SCRATCH_WORKER_ID);
-  execFileSync('docker', ['exec', POSTGRES_CONTAINER, 'createdb', '-U', 'postgres', databaseName], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  execFileSync(
+    'docker',
+    [...postgresExec(databaseName, false), 'createdb', '-U', 'postgres', databaseName],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   return databaseName;
 }
 

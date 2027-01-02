@@ -206,6 +206,19 @@ describe('ADV010 ordinary concurrency uses independent observation within the CI
 });
 
 describe('D4 worker reconstruction retains the all-backends-zero guard', () => {
+  function postgresExec(...args: unknown[]) {
+    if (args.length === 1 && args[0] === 'postgres') return ['exec', '-i', 'synthetic-d4'];
+    if (args.length === 2 && args[0] === 'app_test_w4' && args[1] === false)
+      return ['exec', 'synthetic-d4'];
+    throw new Error('Unexpected offline D4 target or mode');
+  }
+
+  it('rejects a different worker or an incorrect command mode before execution', () => {
+    expect(() => postgresExec('app_test_w5', false)).toThrow('Unexpected offline D4');
+    expect(() => postgresExec('postgres', false)).toThrow('Unexpected offline D4');
+    expect(() => postgresExec('app_test_w4')).toThrow('Unexpected offline D4');
+  });
+
   function recreation(frames: unknown[], queryDelay = 0) {
     const file = resolve('test/e2e/activity-os-r4-d4-time-bucket-migration.e2e-spec.ts');
     const source = readFileSync(file, 'utf8');
@@ -223,6 +236,8 @@ describe('D4 worker reconstruction retains the all-backends-zero guard', () => {
     const info = jest.fn();
     const scope = {
       target: () => ({ database: 'app_test_w4', worker: '4' }),
+      postgresEngine: () => 'unix:///fixture-only',
+      postgresExec,
       performance: { now: () => time },
       console: { info },
       Atomics: {
@@ -232,17 +247,32 @@ describe('D4 worker reconstruction retains the all-backends-zero guard', () => {
         },
       },
       execFileSync: (
-        _command: string,
+        command: string,
         argv: string[],
         options?: { input?: string; timeout?: number },
       ) => {
+        expect(command).toBe('docker');
         calls.push({ argv, options });
-        if (argv[0] === 'context') return 'unix:///fixture-only';
         if (argv.includes('psql')) {
+          expect(argv).toEqual([
+            'exec',
+            '-i',
+            'synthetic-d4',
+            'psql',
+            '--no-psqlrc',
+            '-qtA',
+            '-U',
+            'postgres',
+            '-d',
+            'postgres',
+            '-v',
+            'ON_ERROR_STOP=1',
+          ]);
           time += queryDelay;
           const value = frames[Math.min(index++, frames.length - 1)];
           return typeof value === 'string' ? value : JSON.stringify(value);
         }
+        expect(argv).toEqual(['exec', 'synthetic-d4', 'createdb', '-U', 'postgres', 'app_test_w4']);
         return '';
       },
       dropWorkerDatabase: drop,
@@ -284,6 +314,7 @@ describe('D4 worker reconstruction retains the all-backends-zero guard', () => {
       const fixture = recreation([[{ pid: 51, kind, state: 'ACTIVE' }]]);
       expect(() => fixture.run()).toThrow('DEADLINE');
       expect(fixture.time()).toBe(1_000);
+      expect(fixture.calls).toHaveLength(40);
       expect(fixture.drop).not.toHaveBeenCalled();
       expect(fixture.calls.some((call) => call.argv.includes('createdb'))).toBe(false);
       for (const call of fixture.calls.filter((call) => call.argv.includes('psql'))) {
@@ -299,6 +330,7 @@ describe('D4 worker reconstruction retains the all-backends-zero guard', () => {
   ])('refuses $kind without reconstruction or raw metadata output', ({ frame }) => {
     const fixture = recreation([frame]);
     expect(() => fixture.run()).toThrow('INVALID_SNAPSHOT');
+    expect(fixture.calls).toHaveLength(1);
     expect(fixture.drop).not.toHaveBeenCalled();
     expect(JSON.stringify(fixture.info.mock.calls)).not.toContain('DO_NOT_LOG');
   });
@@ -306,6 +338,8 @@ describe('D4 worker reconstruction retains the all-backends-zero guard', () => {
   it('refuses even an empty response arriving outside the one-second observation window', () => {
     const fixture = recreation([[]], 1_001);
     expect(() => fixture.run()).toThrow('DEADLINE');
+    expect(fixture.calls).toHaveLength(1);
+    expect(fixture.time()).toBe(1_001);
     expect(fixture.drop).not.toHaveBeenCalled();
   });
 });

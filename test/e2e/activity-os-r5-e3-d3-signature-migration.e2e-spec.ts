@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import {
   acquireScratchDatabaseLease,
@@ -33,9 +34,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-qtA',

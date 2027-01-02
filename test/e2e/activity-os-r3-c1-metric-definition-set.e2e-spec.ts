@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import { PrismaClient } from '@prisma/client';
 import { timeLedgerFixtureTriggerSql } from '../setup/time-ledger-fixture-cleanup';
@@ -19,7 +20,6 @@ const SCRATCH_WORKER_ID = 97;
 const CURRENT_MIGRATION_COUNT = currentMigrationInventory().count;
 const PREVIOUS_MIGRATION_COUNT = 109;
 const MIGRATION_NAME = '20260905160133_activity_os_r3_c1_metric_definition_set';
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
 const databaseName = () => deriveWorkerTestDbName(SCRATCH_WORKER_ID);
 const definition = {
   schemaVersion: 1,
@@ -60,9 +60,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(databaseName()),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -102,7 +100,7 @@ function recreate(): void {
   dropWorkerDatabase(SCRATCH_WORKER_ID);
   execFileSync(
     'docker',
-    ['exec', POSTGRES_CONTAINER, 'createdb', '-U', 'postgres', databaseName()],
+    [...postgresExec(databaseName(), false), 'createdb', '-U', 'postgres', databaseName()],
     { stdio: 'pipe' },
   );
 }

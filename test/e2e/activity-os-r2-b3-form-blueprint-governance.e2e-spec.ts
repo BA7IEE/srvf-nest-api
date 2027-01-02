@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
@@ -26,7 +27,6 @@ import { assertDroppableTestDbName, dropWorkerDatabase } from '../setup/test-db'
 import { createTestApp } from '../setup/test-app';
 import { deriveWorkerTestDbName } from '../setup/worktree-db';
 
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
 const SCRATCH_WORKER_ID = 95;
 const PREVIOUS_MIGRATION_COUNT = 107;
 const CURRENT_MIGRATION_COUNT = currentMigrationInventory().count;
@@ -72,9 +72,7 @@ function runPsql(databaseName: string, sql: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(databaseName),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -139,10 +137,14 @@ function recreateEmptyScratchDatabase(): string {
   const databaseName = deriveWorkerTestDbName(SCRATCH_WORKER_ID);
   assertDroppableTestDbName(databaseName);
   dropWorkerDatabase(SCRATCH_WORKER_ID);
-  execFileSync('docker', ['exec', POSTGRES_CONTAINER, 'createdb', '-U', 'postgres', databaseName], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  execFileSync(
+    'docker',
+    [...postgresExec(databaseName, false), 'createdb', '-U', 'postgres', databaseName],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   return databaseName;
 }
 
