@@ -291,13 +291,18 @@ def provision_review_executor(identity: dict, install: str, expected_sources: li
     sql(f'CREATE ROLE {REVIEW_EXECUTOR} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB '
         'NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;', 'sealed-review-executor')
     oid = fixture_identity('executor-identity', original=identity)['roles'][REVIEW_EXECUTOR]
+    # psql -qAt prints a raw SQL boolean as t/f, which json.loads rejects.
+    # Serialize the check as JSON so query() keeps its strict JSON contract;
+    # never coerce arbitrary non-empty text into a truth value.
     empty = query(f"""
-        SELECT NOT EXISTS (SELECT FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
-                           AND refobjid = {oid})
+        SELECT to_jsonb(
+          NOT EXISTS (SELECT FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
+                      AND refobjid = {oid})
           AND NOT has_schema_privilege({oid}::oid, 'public', 'CREATE')
-          AND has_schema_privilege({oid}::oid, 'public', 'USAGE');
+          AND has_schema_privilege({oid}::oid, 'public', 'USAGE')
+        );
     """, 'executor-empty')
-    if empty is not True:
+    if type(empty) is not bool or empty is not True:
         raise RuntimeError('REVIEW_EXECUTOR_NOT_EMPTY')
     return oid
 

@@ -78,6 +78,7 @@ class Fixture(unittest.TestCase):
 
     def reset_fixture(self):
         self.calls, self.saved, self.writes, self.docker_failures = [], {}, [], set()
+        self.raw_override = {}
         original = dict(base, sealed=True, edges=edges)
         six = dict(original, roles={**five, executor: oid})
         self.rows = {'identity': original, 'executor-identity': six,
@@ -86,10 +87,24 @@ class Fixture(unittest.TestCase):
             'closeout-identity': six, 'closeout-executor-access': access}
         self.rows = {name: copy.deepcopy(data) for name, data in self.rows.items()}
         self.sql = {}
+        def psql_text(label, statement):
+            value = self.rows[label]
+            if label == 'executor-empty':
+                # PostgreSQL psql -qAt prints a raw SQL boolean as t/f, but a
+                # JSON-serialized boolean as true/false (and an object as JSON).
+                if re.search(r'\bto_jsonb\s*\(', statement, re.I):
+                    return json.dumps(value)
+                if "jsonb_build_object('empty'" in statement:
+                    return json.dumps({'empty': value})
+                return 't' if value is True else 'f'
+            return json.dumps(value)
         def query(sql, label, **kw):
             self.calls.append(label)
             self.sql[label] = sql
-            return copy.deepcopy(self.rows[label])
+            raw = self.raw_override.get(label)
+            if raw is None:
+                raw = psql_text(label, sql)
+            return json.loads(raw)
         def write(sql, label, **kw):
             self.calls.append(label)
             self.writes.append(sql)
@@ -363,6 +378,84 @@ class Fixture(unittest.TestCase):
                 self.assertEqual(self.calls, ['identity', 'IDENTITY.json'])
                 self.assertEqual(self.writes, [])
                 self.assertNotIn('install-migrations', self.calls)
+
+    def test_query_parses_only_json_and_rejects_psql_boolean_text(self):
+        query_node, = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'query']
+        outputs = []
+        def sql(text, stem, **kw):
+            assert text.startswith('BEGIN READ ONLY; SET LOCAL search_path=pg_catalog;\n')
+            assert text.endswith('\nCOMMIT;')
+            return SimpleNamespace(stdout=outputs.pop(0))
+        scope = dict(json=json, sql=sql)
+        exec(part([query_node]), scope)
+        for raw, expected in [('true', True), ('false', False), ('{"empty": true}', {'empty': True})]:
+            with self.subTest(raw=raw):
+                outputs.append(raw)
+                actual = scope['query']('SELECT 1;', 'probe')
+                self.assertEqual(actual, expected)
+                self.assertIs(type(actual), type(expected))
+        for raw in ('t', 'f', '', 'yes', 'TRUE'):
+            with self.subTest(rejected=raw):
+                outputs.append(raw)
+                with self.assertRaises(ValueError):
+                    scope['query']('SELECT 1;', 'probe')
+        for raw, expected in [('1', 1), ('"true"', 'true'), ('null', None)]:
+            with self.subTest(non_bool=raw):
+                outputs.append(raw)
+                actual = scope['query']('SELECT 1;', 'probe')
+                self.assertEqual(actual, expected)
+                self.assertIsNot(type(actual), bool)
+
+    def test_executor_empty_serializes_json_and_rejects_illegal_values(self):
+        for label, raw, error in [
+            ('psql-raw-t', 't', json.JSONDecodeError),
+            ('psql-raw-f', 'f', json.JSONDecodeError),
+            ('empty-output', '', json.JSONDecodeError),
+            ('json-false', 'false', RuntimeError),
+            ('json-string-true', '"true"', RuntimeError),
+            ('json-number-one', '1', RuntimeError),
+            ('json-object', '{"empty": true}', RuntimeError),
+        ]:
+            with self.subTest(label=label):
+                self.reset_fixture()
+                self.raw_override = {'executor-empty': raw}
+                with self.assertRaises(error) as caught:
+                    exec(setup, self.scope)
+                if error is RuntimeError:
+                    self.assertEqual(str(caught.exception), 'REVIEW_EXECUTOR_NOT_EMPTY')
+                self.assertIn('to_jsonb(', self.sql['executor-empty'])
+                self.assertIn('sealed-review-executor', self.calls)
+                self.assertNotIn('REVIEW-EXECUTOR.json', self.calls)
+                self.assertNotIn('install-migrations', self.calls)
+                self.assertEqual(len(self.writes), 1)
+
+    def test_executor_empty_real_psql_shape_reaches_install(self):
+        self.reset_fixture()
+        exec(setup, self.scope)
+        self.assertIn('to_jsonb(', self.sql['executor-empty'])
+        self.assertIn('REVIEW-EXECUTOR.json', self.calls)
+        self.assertEqual(self.saved['REVIEW-EXECUTOR.json'],
+                         dict(name=executor, oid=oid, initiallyEmpty=True))
+        self.assertIn('install-migrations', self.calls)
+        self.assertEqual(len(self.writes), 2)
+
+    def test_executor_empty_malformed_output_keeps_first_error_and_cleanup(self):
+        self.reset_fixture()
+        self.raw_override = {'executor-empty': 't'}
+        try:
+            exec(setup, self.scope)
+        except BaseException as error:
+            self.scope['error'] = error
+            exec(main_failure, self.scope)
+        else:
+            self.fail('malformed executor-empty output was accepted')
+        self.assertEqual(self.finish_scope(), 1)
+        result = self.saved['RESULT.json']
+        self.assertEqual(result['status'], 'FAIL')
+        self.assertEqual(result['error']['type'], 'JSONDecodeError')
+        self.assertEqual(result['cleanup']['status'], 'PASS')
+        self.assertTrue(result['cleanup']['sealed']['rolesSealed'])
+        self.assertNotIn('install-migrations', self.calls)
 
 unittest.main(argv=['fixture'])
 `;
