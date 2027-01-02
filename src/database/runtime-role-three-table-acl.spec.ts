@@ -233,6 +233,7 @@ describe('item 76 offline runtime role and three-table ACL material', () => {
       '20261231140000_ordinary_settlement_withdrawal',
       '20270101031800_completed_correction_steps',
       '20270101031900_trusted_correction_review',
+      '20270101133500_activity_initiation_mode',
     ];
     const migrationSql = [
       'prisma/migrations/20261224160000_member_login_protection/migration.sql',
@@ -240,6 +241,7 @@ describe('item 76 offline runtime role and three-table ACL material', () => {
       'prisma/migrations/20261231140000_ordinary_settlement_withdrawal/migration.sql',
       'prisma/migrations/20270101031800_completed_correction_steps/migration.sql',
       'prisma/migrations/20270101031900_trusted_correction_review/migration.sql',
+      'prisma/migrations/20270101133500_activity_initiation_mode/migration.sql',
     ]
       .map((path) => readFileSync(path, 'utf8'))
       .join('\n');
