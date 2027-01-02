@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Logger, Post, Req, type INestApplication } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Logger,
+  Post,
+  Put,
+  Req,
+  type INestApplication,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Server } from 'node:http';
 import { gzipSync } from 'node:zlib';
@@ -38,9 +47,29 @@ class FactCorrectionBodyProbeController {
 
 @Controller('admin/v1/attendance-settlements/:id')
 class ReviewBodyProbeController {
-  @Post(['first-approve', 'final-approve'])
+  @Post([
+    'first-approve',
+    'final-approve',
+    'first-return',
+    'final-return',
+    'final-approvals',
+    'final-approve/extra',
+  ])
   post(@Body() body: { value: string }) {
     return { length: body.value.length };
+  }
+
+  @Put('final-approve')
+  put(@Body() body: { value: string }) {
+    return { length: body.value.length };
+  }
+}
+
+@Controller('admin/v1/attendance-settlements')
+class NestedReviewBodyProbeController {
+  @Post(':orgId/:id/final-approve')
+  post(@Body() body: { value?: string }): { length: number } {
+    return { length: body.value?.length ?? 0 };
   }
 }
 
@@ -440,6 +469,7 @@ describe('D7-2 scoped fact-correction JSON envelope', () => {
         FactCorrectionBodyProbeController,
         OrdinaryBodyProbeController,
         ReviewBodyProbeController,
+        NestedReviewBodyProbeController,
       ],
     }).compile();
     const app = moduleRef.createNestApplication();
@@ -472,17 +502,77 @@ describe('D7-2 scoped fact-correction JSON envelope', () => {
     }
   });
 
-  it('bounds first approval to 5 MiB without widening final approval', async () => {
+  it('applies the 5 MiB review envelope to both first and final approval', async () => {
     const app = await createBodyProbe();
     try {
-      const send = (stage: string, value: string) =>
-        request(app.getHttpServer() as Server)
-          .post('/api/admin/v1/attendance-settlements/version/' + stage + '-approve')
-          .send({ value });
       const batch = '核'.repeat(500 * 2000);
-      expect((await send('first', batch)).status).toBe(201);
-      expect((await send('first', 'a'.repeat(5 * 1024 * 1024))).status).toBe(413);
-      expect((await send('final', 'a'.repeat(150 * 1024))).status).toBeGreaterThanOrEqual(400);
+      for (const stage of ['first', 'final'] as const) {
+        const response = await request(app.getHttpServer() as Server)
+          .post('/api/admin/v1/attendance-settlements/version/' + stage + '-approve')
+          .send({ value: batch });
+
+        expect(response.status).toBe(201);
+        expect(JSON.parse(response.text) as unknown).toEqual({
+          code: 0,
+          message: 'ok',
+          data: { length: batch.length },
+        });
+      }
+    } finally {
+      await app.close();
+    }
+  }, 15000);
+
+  it.each(['first', 'final'] as const)(
+    'rejects %s approval above the explicit 5 MiB review ceiling',
+    async (stage) => {
+      const app = await createBodyProbe();
+      try {
+        const response = await request(app.getHttpServer() as Server)
+          .post('/api/admin/v1/attendance-settlements/version/' + stage + '-approve')
+          .send({ value: 'a'.repeat(5 * 1024 * 1024) });
+
+        expect(response.status).toBe(413);
+        expect(JSON.parse(response.text) as unknown).toEqual({
+          code: BizCode.BAD_REQUEST.code,
+          message: BizCode.BAD_REQUEST.message,
+          data: null,
+        });
+      } finally {
+        await app.close();
+      }
+    },
+    15000,
+  );
+
+  it.each([
+    '/api/admin/v1/attendance-settlements/version/first-return',
+    '/api/admin/v1/attendance-settlements/version/final-return',
+    '/api/admin/v1/attendance-settlements/version/final-approvals',
+    '/api/admin/v1/attendance-settlements/version/final-approve/extra',
+    '/api/admin/v1/attendance-settlements/version/final-approve/',
+    '/api/admin/v1/attendance-settlements/org-a/version/final-approve',
+  ])('keeps the existing default limit on nearby path %s', async (path) => {
+    const app = await createBodyProbe();
+    try {
+      const response = await request(app.getHttpServer() as Server)
+        .post(path)
+        .send({ value: 'x'.repeat(150 * 1024) });
+
+      expect(response.status).toBe(413);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('keeps the widened review envelope limited to POST', async () => {
+    const app = await createBodyProbe();
+    try {
+      const response = await request(app.getHttpServer() as Server)
+        .put('/api/admin/v1/attendance-settlements/version/final-approve')
+        .send({ value: 'x'.repeat(150 * 1024) });
+
+      expect(response.status).toBe(413);
     } finally {
       await app.close();
     }
@@ -516,10 +606,8 @@ describe('D7-2 scoped fact-correction JSON envelope', () => {
         .post('/api/system/v1/body-limit-probe')
         .send({ value: 'x'.repeat(150 * 1024) });
 
-      // The ordinary route must not inherit this lane's 32 MiB parser.  Its
-      // existing parser/filter combination owns the exact rejection envelope.
-      expect(response.status).toBeGreaterThanOrEqual(400);
-      expect(response.status).toBeLessThan(600);
+      // The ordinary route must not inherit the widened review parser.
+      expect(response.status).toBe(413);
     } finally {
       await app.close();
     }

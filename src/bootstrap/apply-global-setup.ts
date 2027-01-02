@@ -12,8 +12,9 @@ import { validationException } from './validation-exception';
 const IPV4_MAPPED_CANONICAL_PATTERN = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
 const CLIENT_IDENTITY_REJECTED_EVENT = 'client_identity_rejected';
 // Up to 2,000 UTF-8 reasons (500 characters each), identity IDs and JSON framing.
-const FIRST_REVIEW_PATH = /^\/api\/admin\/v1\/attendance-settlements\/[^/]+\/first-approve$/u;
-const FIRST_REVIEW_BODY_LIMIT = '5mb';
+const REVIEW_APPROVAL_PATH =
+  /^\/api\/admin\/v1\/attendance-settlements\/[^/]+\/(?:first|final)-approve$/u;
+const REVIEW_APPROVAL_BODY_LIMIT = '5mb';
 const FACT_CORRECTION_BODY_LIMIT = '32mb';
 const FACT_CORRECTION_PATH =
   /^\/api\/app\/v1\/my\/managed-activities\/[^/]+\/time-corrections(?:\/[^/]+\/resubmit)?$/u;
@@ -36,8 +37,8 @@ type TrustProxyFunction = (address: string, index: number) => boolean;
 function applyScopedBodyEnvelope(req: Request, res: Response, next: NextFunction): void {
   const limit = FACT_CORRECTION_PATH.test(req.path)
     ? FACT_CORRECTION_BODY_LIMIT
-    : FIRST_REVIEW_PATH.test(req.path)
-      ? FIRST_REVIEW_BODY_LIMIT
+    : REVIEW_APPROVAL_PATH.test(req.path)
+      ? REVIEW_APPROVAL_BODY_LIMIT
       : null;
   if (req.method !== 'POST' || !limit) {
     next();
