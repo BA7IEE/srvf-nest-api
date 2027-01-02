@@ -10,9 +10,9 @@
 
 跨活动创建、报名、考勤、结算与通知的静态调用并非单一运行角色的授权清单。尤其后台处理者、受控数据库写入器和人工作业须按真实入口及部署身份拆分验证。不得按模块名或缺口数量批量赋权。
 
-## 五角色与三表读写
+## 数据库角色与四表读写
 
-生产演练和正式上线前还须按[五角色与三表权限核对清单](../runtime-role-three-table-acl.md)执行离线生成的只读预检：核对五个封存角色（含 `r5_boundary_caller_h7c6`）、目标库、`public` schema、审批指定的生产 API 账号，以及 `UserLoginSecurity`、`MemberAccountGrantItem`、`AttendanceSettlementWithdrawalReceipt` 三表结构与 `SELECT`、`INSERT`、`UPDATE`、`DELETE`。缺项或环境不符即停，不创建角色；一次性整表补齐仅作为未来另行批准的独立步骤，默认检查和演练不写库。
+生产演练和正式上线前还须按[数据库角色与四表权限核对清单](../runtime-role-three-table-acl.md)执行离线生成的只读预检：核对已确认目标 `srvf_production`、生产 API 账号 `srvf_core_private_api`、`public` schema、五个封存角色（含 `r5_boundary_caller_h7c6`）及 `r5_review_executor_20270101`、`UserLoginSecurity`、`MemberAccountGrantItem`、`AttendanceSettlementWithdrawalReceipt`、`AttendanceCorrectionStep` 四表结构、三条迁移顺序及 `SELECT`、`INSERT`、`UPDATE`、`DELETE`。缺项、顺序不符或环境不符即停，不创建角色；联验在含全量队员数据的副本库进行，一次性整表补齐仅作为未来另行批准的独立步骤，默认检查和演练不写库。
 
 ## 正式环境采用条件
 

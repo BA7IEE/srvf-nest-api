@@ -1,11 +1,18 @@
 /**
- * Offline compiler for item 76: production drill / go-live checks of the five
- * authoritative sealed R5 roles and one-time full-table DML supplementation for
- * exactly three API-owned business tables. No datasource, pg driver, env read,
- * login, role creation or execution. It only compiles review material.
+ * Offline compiler for item 76: production drill / go-live checks of the six
+ * database roles (five authoritative sealed R5 roles plus the trusted review
+ * executor), the three reviewed migration applications, and one-time full-table
+ * DML supplementation for exactly four API-owned business tables. No datasource,
+ * pg driver, env read, login, role creation or execution. It only compiles
+ * review material for the confirmed production database and API account.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+
+export const CONFIRMED_PRODUCTION_TARGET = Object.freeze({
+  database: 'srvf_production',
+  apiRole: 'srvf_core_private_api',
+});
 
 export const R5_SEALED_ROLES = Object.freeze([
   Object.freeze({ code: 'O', name: 'r5_boundary_owner_h7c6', inherit: false }),
@@ -13,6 +20,29 @@ export const R5_SEALED_ROLES = Object.freeze([
   Object.freeze({ code: 'M', name: 'r5_mat_writer_20261029_q1', inherit: false }),
   Object.freeze({ code: 'P', name: 'r5_human_queue_login_20261030_q1', inherit: true }),
   Object.freeze({ code: 'U', name: 'r5_untrusted_caller_login_20261030_q1', inherit: false }),
+] as const);
+
+export const R5_REVIEW_EXECUTOR_ROLE = Object.freeze({
+  code: 'E',
+  name: 'r5_review_executor_20270101',
+  inherit: false,
+} as const);
+
+export const VERIFIED_ROLES = Object.freeze([...R5_SEALED_ROLES, R5_REVIEW_EXECUTOR_ROLE] as const);
+
+export const RUNTIME_REQUIRED_MIGRATIONS = Object.freeze([
+  Object.freeze({
+    name: '20270101031800_completed_correction_steps',
+    sha256: '6c4486a865268530cc08cd0f18bf8ec6548ba7475cf8a42299fc3a9b201f22c8',
+  }),
+  Object.freeze({
+    name: '20270101031900_trusted_correction_review',
+    sha256: '385d8991883f3435edcfd57a295fa2968c6175c452fbfb38a7c9ee3dc43add09',
+  }),
+  Object.freeze({
+    name: '20270101133500_activity_initiation_mode',
+    sha256: 'ca0c41fd98023ebe2d7c9cd1ba84394d7ed0cf5aea6d3631bf8965acad9c2f09',
+  }),
 ] as const);
 
 export const RUNTIME_TABLES = Object.freeze([
@@ -50,6 +80,27 @@ export const RUNTIME_TABLES = Object.freeze([
       'requestHash',
       'settlementRunId',
       'settlementVersionId',
+    ] as const),
+  }),
+  Object.freeze({
+    name: 'AttendanceCorrectionStep',
+    columns: Object.freeze([
+      'actionCode',
+      'activityId',
+      'actorMemberId',
+      'actorUserId',
+      'baseClosureRevision',
+      'baseSettlementVersionId',
+      'correctionRequestId',
+      'createdAt',
+      'note',
+      'operationHash',
+      'previousAction',
+      'previousVersion',
+      'requestVersion',
+      'runStatus',
+      'settlementRunId',
+      'stageCode',
     ] as const),
   }),
 ] as const);
@@ -112,6 +163,13 @@ interface AclMembershipSnapshot {
   set: boolean;
   admin: boolean;
 }
+interface AclMigrationEntry {
+  name: string;
+  checksum: string;
+  finished: boolean;
+  rolledBack: boolean;
+  startedAt: string;
+}
 export interface AclSnapshot {
   schemaVersion: 1;
   database: { name: string; oid: number };
@@ -140,6 +198,11 @@ export interface AclSnapshot {
   sealedRoles: AclRoleSnapshot[];
   sealedMemberships: AclMembershipSnapshot[];
   tables: AclTableSnapshot[];
+  migrations: {
+    ledgerExists: boolean;
+    unresolvedCount: number;
+    entries: AclMigrationEntry[];
+  };
   otherObjects: { count: number; digest: string };
   ready: boolean;
 }
@@ -158,6 +221,7 @@ export interface DrillResult {
   apiRole: string;
   baselineSha256: string;
   ready: boolean;
+  migrations: string[];
   missing: PrivilegePlanItem[];
   alreadyPresent: PrivilegePlanItem[];
   wouldAdd: PrivilegePlanItem[];
@@ -174,6 +238,7 @@ export interface LaunchResult {
   apiRole: string;
   baselineSha256: string;
   ready: true;
+  migrations: string[];
   missing: [];
 }
 
@@ -271,6 +336,8 @@ export function validateIdentity(raw: unknown, requireApproval: boolean): Runtim
   const database = str(row.database, 'RTA_IDENTITY_INVALID');
   if (database.length < 1 || database.length > 63 || /[\0\r\n]/.test(database))
     throw new Error('RTA_IDENTITY_INVALID');
+  if (database !== CONFIRMED_PRODUCTION_TARGET.database)
+    throw new Error('RTA_DATABASE_NOT_CONFIRMED');
   const databaseOid = int(row.databaseOid, 'RTA_IDENTITY_INVALID', 1);
   if (databaseOid > 4294967295) throw new Error('RTA_IDENTITY_INVALID');
   const cluster = str(row.cluster, 'RTA_IDENTITY_INVALID');
@@ -279,7 +346,9 @@ export function validateIdentity(raw: unknown, requireApproval: boolean): Runtim
   if (schema !== 'public') throw new Error('RTA_SCHEMA_UNSUPPORTED');
   const apiRole = str(row.apiRole, 'RTA_IDENTITY_INVALID');
   if (!API_ROLE_PATTERN.test(apiRole)) throw new Error('RTA_IDENTITY_INVALID');
-  if (R5_SEALED_ROLES.some((role) => role.name === apiRole)) throw new Error('RTA_API_ROLE_UNSAFE');
+  if (VERIFIED_ROLES.some((role) => role.name === apiRole)) throw new Error('RTA_API_ROLE_UNSAFE');
+  if (apiRole !== CONFIRMED_PRODUCTION_TARGET.apiRole)
+    throw new Error('RTA_API_ROLE_NOT_CONFIRMED');
   const approval = row.approvalReference;
   if (requireApproval) {
     if (approval === undefined || approval === null || approval === '')
@@ -383,7 +452,7 @@ export function validateSnapshot(identity: RuntimeAclIdentity, raw: unknown): Ac
   );
   const sealedByName = new Map(sealedRoles.map((role) => [role.name, role]));
   const oids = new Set<number>();
-  for (const expected of R5_SEALED_ROLES) {
+  for (const expected of VERIFIED_ROLES) {
     const observed = sealedByName.get(expected.name);
     if (!observed || !observed.exists) throw new Error('RTA_ROLE_MISSING');
     if (
@@ -400,7 +469,7 @@ export function validateSnapshot(identity: RuntimeAclIdentity, raw: unknown): Ac
       throw new Error('RTA_ROLE_PRIVILEGE_MISMATCH');
     oids.add(observed.oid);
   }
-  if (sealedRoles.length !== R5_SEALED_ROLES.length) throw new Error('RTA_ROLE_PRIVILEGE_MISMATCH');
+  if (sealedRoles.length !== VERIFIED_ROLES.length) throw new Error('RTA_ROLE_PRIVILEGE_MISMATCH');
 
   if (!Array.isArray(row.sealedMemberships)) throw new Error(code);
   const sealedMemberships = row.sealedMemberships.map((item) => {
@@ -451,6 +520,8 @@ export function validateSnapshot(identity: RuntimeAclIdentity, raw: unknown): Ac
     const effective = flags(apiTable.effective, code);
     const direct = flags(apiTable.direct, code);
     const grantable = flags(apiTable.grantable, code);
+    if (RUNTIME_PRIVILEGES.some((privilege) => effective[privilege] !== direct[privilege]))
+      throw new Error('RTA_TABLE_PRIVILEGE_INCONSISTENT');
     const otherTablePrivileges = stringArray(apiTable.otherTablePrivileges, code);
     if (otherTablePrivileges.length > 0) throw new Error('RTA_TABLE_PRIVILEGE_CONFLICT');
     const apiColumnGrants = columnGrants(apiTable.columnGrants, code);
@@ -506,6 +577,38 @@ export function validateSnapshot(identity: RuntimeAclIdentity, raw: unknown): Ac
   )
     throw new Error('RTA_TABLE_MISSING');
 
+  const migrationsRow = record(row.migrations, code);
+  if (!bool(migrationsRow.ledgerExists, code)) throw new Error('RTA_MIGRATION_LEDGER_MISSING');
+  if (int(migrationsRow.unresolvedCount, code) !== 0)
+    throw new Error('RTA_MIGRATION_LEDGER_UNRESOLVED');
+  if (!Array.isArray(migrationsRow.entries)) throw new Error(code);
+  const migrationEntries: AclMigrationEntry[] = migrationsRow.entries.map((item) => {
+    const entryCode = 'RTA_MIGRATION_INVALID';
+    const entry = record(item, entryCode);
+    return {
+      name: str(entry.name, entryCode),
+      checksum: str(entry.checksum, entryCode),
+      finished: bool(entry.finished, entryCode),
+      rolledBack: bool(entry.rolledBack, entryCode),
+      startedAt: str(entry.startedAt, entryCode),
+    };
+  });
+  const expectedMigrationNames = RUNTIME_REQUIRED_MIGRATIONS.map((migration) => migration.name);
+  const observedMigrationNames = migrationEntries.map((entry) => entry.name);
+  if (
+    migrationEntries.length !== RUNTIME_REQUIRED_MIGRATIONS.length ||
+    expectedMigrationNames.some((name) => !observedMigrationNames.includes(name))
+  )
+    throw new Error('RTA_MIGRATION_MISSING');
+  if (JSON.stringify(observedMigrationNames) !== JSON.stringify(expectedMigrationNames))
+    throw new Error('RTA_MIGRATION_ORDER');
+  for (let index = 0; index < RUNTIME_REQUIRED_MIGRATIONS.length; index += 1) {
+    const expected = RUNTIME_REQUIRED_MIGRATIONS[index];
+    const entry = migrationEntries[index];
+    if (entry.checksum !== expected.sha256) throw new Error('RTA_MIGRATION_CHECKSUM_MISMATCH');
+    if (!entry.finished || entry.rolledBack) throw new Error('RTA_MIGRATION_INCOMPLETE');
+  }
+
   const otherObjects = record(row.otherObjects, code);
   const otherCount = int(otherObjects.count, code);
   const otherDigest = str(otherObjects.digest, code);
@@ -521,6 +624,11 @@ export function validateSnapshot(identity: RuntimeAclIdentity, raw: unknown): Ac
     sealedRoles,
     sealedMemberships,
     tables,
+    migrations: {
+      ledgerExists: true,
+      unresolvedCount: 0,
+      entries: migrationEntries,
+    },
     otherObjects: { count: otherCount, digest: otherDigest },
     ready,
   };
@@ -564,6 +672,7 @@ export function compileDrill(identityRaw: unknown, snapshotRaw: unknown): DrillR
     apiRole: identity.apiRole,
     baselineSha256: snapshotSha256(snapshot),
     ready: missing.length === 0 && snapshot.ready,
+    migrations: snapshot.migrations.entries.map((entry) => entry.name),
     missing,
     alreadyPresent,
     wouldAdd: missing,
@@ -586,6 +695,7 @@ export function verifyLaunch(identityRaw: unknown, snapshotRaw: unknown): Launch
     apiRole: identity.apiRole,
     baselineSha256: snapshotSha256(snapshot),
     ready: true,
+    migrations: snapshot.migrations.entries.map((entry) => entry.name),
     missing: [],
   };
 }
@@ -594,8 +704,12 @@ function readyExpressionSql(identity: RuntimeAclIdentity): string {
   const caller = R5_SEALED_ROLES.find((role) => role.code === 'C')!.name;
   const trusted = R5_SEALED_ROLES.find((role) => role.code === 'P')!.name;
   const untrusted = R5_SEALED_ROLES.find((role) => role.code === 'U')!.name;
-  const expectedRoleNames = [...R5_SEALED_ROLES.map((role) => role.name)].sort();
-  const expectedTableNames = [...RUNTIME_TABLES.map((table) => table.name)].sort();
+  const expectedRoleNames = VERIFIED_ROLES.map((role) => role.name).sort();
+  const expectedTableNames = RUNTIME_TABLES.map((table) => table.name).sort();
+  const expectedMigrationNames = RUNTIME_REQUIRED_MIGRATIONS.map((migration) => migration.name);
+  const expectedMigrationChecksums = RUNTIME_REQUIRED_MIGRATIONS.map(
+    (migration) => migration.sha256,
+  );
   return `(
   (s->>'schemaVersion')::integer = 1
   AND s->'database'->>'name' = ${sqlString(identity.database)}
@@ -620,9 +734,9 @@ function readyExpressionSql(identity: RuntimeAclIdentity): string {
   AND jsonb_array_length(s->'apiRole'->'membersOfApi') = 0
   AND (SELECT jsonb_agg(e->>'name' ORDER BY e->>'name') FROM jsonb_array_elements(s->'sealedRoles') e)
       = ${sqlJson(expectedRoleNames)}
-  AND (SELECT count(*) = 5
-       AND count(DISTINCT e->>'name') = 5
-       AND count(DISTINCT (e->>'oid')) = 5
+  AND (SELECT count(*) = ${VERIFIED_ROLES.length}
+       AND count(DISTINCT e->>'name') = ${VERIFIED_ROLES.length}
+       AND count(DISTINCT (e->>'oid')) = ${VERIFIED_ROLES.length}
        AND bool_and(
          coalesce((e->>'exists')::boolean, false)
          AND NOT coalesce((e->>'canLogin')::boolean, true)
@@ -651,7 +765,7 @@ function readyExpressionSql(identity: RuntimeAclIdentity): string {
          )
        )
        FROM jsonb_array_elements(s->'sealedMemberships') m)
-  AND jsonb_array_length(s->'tables') = 3
+  AND jsonb_array_length(s->'tables') = ${RUNTIME_TABLES.length}
   AND (SELECT jsonb_agg(t->>'name' ORDER BY t->>'name') FROM jsonb_array_elements(s->'tables') t)
       = ${sqlJson(expectedTableNames)}
   AND (SELECT bool_and(
@@ -690,6 +804,24 @@ function readyExpressionSql(identity: RuntimeAclIdentity): string {
          AND jsonb_array_length(t->'public'->'columnGrants') = 0
        )
        FROM jsonb_array_elements(s->'tables') t)
+  AND coalesce((s->'migrations'->>'ledgerExists')::boolean, false)
+  AND (s->'migrations'->>'unresolvedCount')::integer = 0
+  AND jsonb_array_length(s->'migrations'->'entries') = ${RUNTIME_REQUIRED_MIGRATIONS.length}
+  AND (
+       SELECT jsonb_agg(e.value->>'name' ORDER BY e.ord)
+       FROM jsonb_array_elements(s->'migrations'->'entries') WITH ORDINALITY AS e(value, ord)
+     ) = ${sqlJson(expectedMigrationNames)}
+  AND (
+       SELECT jsonb_agg(e.value->>'checksum' ORDER BY e.ord)
+       FROM jsonb_array_elements(s->'migrations'->'entries') WITH ORDINALITY AS e(value, ord)
+     ) = ${sqlJson(expectedMigrationChecksums)}
+  AND (
+       SELECT bool_and(
+         coalesce((e.value->>'finished')::boolean, false)
+         AND NOT coalesce((e.value->>'rolledBack')::boolean, true)
+       )
+       FROM jsonb_array_elements(s->'migrations'->'entries') e
+     )
   AND s->'otherObjects'->>'digest' ~ '^[0-9a-f]{64}$'
 )`;
 }
@@ -702,7 +834,7 @@ function expectedColumnsSql(): string {
 }
 
 function roleValuesSql(): string {
-  return R5_SEALED_ROLES.map(
+  return VERIFIED_ROLES.map(
     (role, index) =>
       `(${index + 1},${sqlString(role.code)},${sqlString(role.name)},${role.inherit ? 'true' : 'false'})`,
   ).join(',');
@@ -713,11 +845,17 @@ function snapshotSelectSql(identity: RuntimeAclIdentity): string {
   const tables = RUNTIME_TABLES.map(
     (table, index) => `(${index + 1},${sqlString(table.name)})`,
   ).join(',');
+  const migrations = RUNTIME_REQUIRED_MIGRATIONS.map(
+    (migration, index) => `(${index + 1},${sqlString(migration.name)})`,
+  ).join(',');
   return `WITH role_names(role_order, role_code, role_name, expected_inherit) AS (
   VALUES ${roleValuesSql()}
 ),
 target_tables(table_order, table_name) AS (
   VALUES ${tables}
+),
+migration_names(migration_order, migration_name) AS (
+  VALUES ${migrations}
 ),
 target_columns(table_name, column_name) AS (
   ${expectedColumnsSql()}
@@ -787,7 +925,8 @@ other_lines AS (
   FROM pg_auth_members am
   JOIN pg_roles r ON r.oid = am.roleid
   JOIN pg_roles m ON m.oid = am.member
-)
+),
+pre_snapshot AS (
 SELECT jsonb_build_object(
   'schemaVersion', 1,
   'database', jsonb_build_object(
@@ -970,6 +1109,25 @@ SELECT jsonb_build_object(
     ) ORDER BY tm.table_order)
     FROM table_meta tm
   ), '[]'::jsonb),
+  'migrations', jsonb_build_object(
+    'ledgerExists', to_regclass('public."_prisma_migrations"') IS NOT NULL,
+    'unresolvedCount', CASE WHEN to_regclass('public."_prisma_migrations"') IS NULL THEN 0 ELSE (
+      SELECT count(*)::integer
+      FROM public."_prisma_migrations"
+      WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL
+    ) END,
+    'entries', CASE WHEN to_regclass('public."_prisma_migrations"') IS NULL THEN '[]'::jsonb ELSE coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+        'name', m.migration_name,
+        'checksum', m.checksum,
+        'finished', m.finished_at IS NOT NULL,
+        'rolledBack', m.rolled_back_at IS NOT NULL,
+        'startedAt', coalesce(to_char(m.started_at, 'YYYY-MM-DD"T"HH24:MI:SS.US'), '')
+      ) ORDER BY m.started_at, m.id)
+      FROM public."_prisma_migrations" m
+      WHERE m.migration_name IN (SELECT migration_name FROM migration_names)
+    ), '[]'::jsonb) END
+  ),
   'otherObjects', (
     SELECT jsonb_build_object(
       'count', count(*),
@@ -977,12 +1135,17 @@ SELECT jsonb_build_object(
     )
     FROM other_lines
   )
-) AS s`;
+) AS s
+),
+snapshot_with_ready AS (
+  SELECT s || jsonb_build_object('ready', ${readyExpressionSql(identity)}) AS s
+  FROM pre_snapshot
+)
+SELECT s FROM snapshot_with_ready`;
 }
 
 export function compileCheckSql(identityRaw: unknown): string {
   const identity = validateIdentity(identityRaw, false);
-  const ready = readyExpressionSql(identity);
   return `\\set ON_ERROR_STOP on
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL search_path = pg_catalog, pg_temp;
@@ -991,13 +1154,13 @@ WITH snap AS (
 ${snapshotSelectSql(identity)}
 )
 SELECT
-  ${ready} AS ready,
-  s || jsonb_build_object('ready', ${ready}) AS receipt
+  (s->>'ready')::boolean AS ready,
+  s AS receipt
 FROM snap \\gset
 \\echo :receipt
 \\if :ready
 \\else
-DO $rta$ BEGIN RAISE EXCEPTION 'RTA preflight failed: five roles, target database, schema, API role, three tables or privileges'; END $rta$;
+DO $rta$ BEGIN RAISE EXCEPTION 'RTA preflight failed: six roles, target database, schema, API role, four tables, migration order or privileges'; END $rta$;
 \\endif
 ROLLBACK;
 `;
@@ -1024,6 +1187,37 @@ function validateTableMetadataGuard(
     THEN
       RAISE EXCEPTION '${errorCode}';
     END IF;
+  END LOOP;`;
+}
+
+function validatePrivilegeBaselineSql(targetAlias: string, baselineAlias: string): string {
+  const field = (alias: string, kind: 'direct' | 'effective' | 'grantable') =>
+    `coalesce(((((${alias}->'tables')->i)->'apiRole'->'${kind}'->>op_item.privilege)::boolean), false)`;
+  return `  FOR i IN 0 .. jsonb_array_length(${baselineAlias}->'tables') - 1 LOOP
+    FOR op_item IN
+      SELECT value AS privilege
+      FROM jsonb_array_elements_text('["SELECT","INSERT","UPDATE","DELETE"]'::jsonb)
+    LOOP
+      IF EXISTS (
+        SELECT 1 FROM jsonb_array_elements(planned) p
+        WHERE p->>'table' = (${baselineAlias}->'tables')->i->>'name'
+          AND p->>'privilege' = op_item.privilege
+      ) THEN
+        IF NOT (
+          (${field(targetAlias, 'direct')} = false AND ${field(targetAlias, 'effective')} = false)
+          OR (${field(targetAlias, 'direct')} = true AND ${field(targetAlias, 'effective')} = true)
+        ) OR ${field(targetAlias, 'grantable')} IS DISTINCT FROM ${field(baselineAlias, 'grantable')} THEN
+          RAISE EXCEPTION 'RTA_BASELINE_PRIVILEGE_MISMATCH';
+        END IF;
+      ELSE
+        IF ${field(targetAlias, 'direct')} IS DISTINCT FROM ${field(baselineAlias, 'direct')}
+           OR ${field(targetAlias, 'effective')} IS DISTINCT FROM ${field(baselineAlias, 'effective')}
+           OR ${field(targetAlias, 'grantable')} IS DISTINCT FROM ${field(baselineAlias, 'grantable')}
+        THEN
+          RAISE EXCEPTION 'RTA_BASELINE_PRIVILEGE_MISMATCH';
+        END IF;
+      END IF;
+    END LOOP;
   END LOOP;`;
 }
 
@@ -1071,6 +1265,7 @@ BEGIN
     RAISE EXCEPTION 'RTA_API_ROLE_MISSING';
   END IF;
 ${validateTableMetadataGuard('before_state', 'expected_baseline', 'RTA_BASELINE_MISMATCH')}
+${validatePrivilegeBaselineSql('before_state', 'expected_baseline')}
   FOR item IN
     SELECT value->>'table' AS table_name, value->>'privilege' AS privilege
     FROM jsonb_array_elements(planned)
@@ -1223,6 +1418,7 @@ BEGIN
     RAISE EXCEPTION 'RTA_API_ROLE_MISSING';
   END IF;
 ${validateTableMetadataGuard('before_state', 'expected_baseline', 'RTA_BASELINE_MISMATCH')}
+${validatePrivilegeBaselineSql('before_state', 'expected_baseline')}
   FOR item IN
     SELECT value->>'table' AS table_name, value->>'privilege' AS privilege
     FROM jsonb_array_elements(planned)
