@@ -2,7 +2,7 @@
 
 > **首次上线空库**。先看[更正模块安装前提](./r5-human-correction-installation.md#迁移与角色)。即使不开后台更正工作器，第 155 条迁移也依赖其中五个预置角色。由数据库维护者核对角色和安装身份，缺少任何一项先停在迁移前。CI 的测试角色脚本不得用于正式库。
 >
-> 使用已审核的同版 [Prisma 迁移目录](../../prisma/migrations/) 和[完整性清单](../../test/helpers/migration-inventory.ts)，先比对名称和 SHA-256。首次安装由维护者批准后独立执行一次 `prisma migrate deploy`。逐条核对 `_prisma_migrations`，要求名称和摘要一致、全部成功、无未完成或已撤回的记录。再进行本环境批准的初始化及启动验证。不要单独执行某个迁移 SQL。
+> 使用已审核的同版 [Prisma 迁移目录](../../prisma/migrations/) 和[完整性清单](../../test/helpers/migration-inventory.ts)，先比对名称和 SHA-256。首次安装由维护者批准后独立执行一次 `prisma migrate deploy`。逐条核对 `_prisma_migrations`，要求名称和摘要一致、全部成功、无未完成或已撤回的记录。再进行本环境批准的初始化及启动验证。不要单独执行某个迁移 SQL。演练和正式上线前均须按[数据库角色与四表权限核对清单](./runtime-role-three-table-acl.md)只读核验已确认目标 `srvf_production`、生产 API 账号 `srvf_core_private_api`、`public` schema、六个数据库角色（含 `r5_review_executor_20270101`）、`UserLoginSecurity`、`MemberAccountGrantItem`、`AttendanceSettlementWithdrawalReceipt`、`AttendanceCorrectionStep` 四表及三条迁移顺序；缺项、歧义或环境不符即停止，不创建角色、不自动加权，联验在含全量队员数据的副本库进行。
 >
 > 以下为 2026-08-20 的空库冒烟记录。89 是当时的条数，不适用于当前候选。旧发布计划、示例目录和域名仅供追溯，实际版本和环境须单独核实。
 

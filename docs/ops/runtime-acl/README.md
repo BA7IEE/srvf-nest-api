@@ -10,6 +10,10 @@
 
 跨活动创建、报名、考勤、结算与通知的静态调用并非单一运行角色的授权清单。尤其后台处理者、受控数据库写入器和人工作业须按真实入口及部署身份拆分验证。不得按模块名或缺口数量批量赋权。
 
+## 数据库角色与四表读写
+
+生产演练和正式上线前还须按[数据库角色与四表权限核对清单](../runtime-role-three-table-acl.md)执行离线生成的只读预检：核对已确认目标 `srvf_production`、生产 API 账号 `srvf_core_private_api`、`public` schema、五个封存角色（含 `r5_boundary_caller_h7c6`）及 `r5_review_executor_20270101`、`UserLoginSecurity`、`MemberAccountGrantItem`、`AttendanceSettlementWithdrawalReceipt`、`AttendanceCorrectionStep` 四表结构、三条迁移顺序及 `SELECT`、`INSERT`、`UPDATE`、`DELETE`。缺项、顺序不符或环境不符即停，不创建角色；联验在含全量队员数据的副本库进行，一次性整表补齐仅作为未来另行批准的独立步骤，默认检查和演练不写库。
+
 ## 正式环境采用条件
 
 先在 API 正常数据库连接上核实 current_database() 和 current_user，再以同目标、同角色运行检查。独立列清单仅衡量候选历史增量。其他列已有 UPDATE 也可能满足行锁；拥有整表权限也能通过列测试。应独立审计角色继承、PUBLIC 与整表直接授权。Member 读回、编号预留、账号绑定、审计、应用权限目录及业务范围需要单独验证。四组列检查成功不能签发业务上线结论。

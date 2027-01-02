@@ -9,6 +9,7 @@
 
 - 早期验收域名已退役，阶段一临时入口已撤。队友联测时使用独立的程序和合成库。新环境不得带入联测任务页、辅助账号或演练数据。部署与切换需另获批准。
 - 历史 B198 演练时的合成库有 168 条迁移。正式安装核对目标库自己的迁移名称与校验值、角色和恢复点。正式环境不得使用演练备份、计分样本或测试身份。
+- 后续生产演练与正式上线前按[数据库角色与四表权限核对清单](ops/runtime-role-three-table-acl.md)只读核验已确认目标 `srvf_production`、生产 API 账号 `srvf_core_private_api`、`public` schema、六个数据库角色（五个 R5 封存角色与 `r5_review_executor_20270101`）、`UserLoginSecurity`、`MemberAccountGrantItem`、`AttendanceSettlementWithdrawalReceipt`、`AttendanceCorrectionStep` 四表及三条迁移（`20270101031800` → `20270101031900` → `20270101133500`）顺序；缺项、歧义或环境不符停止，不自动创建角色或补权；联验在含全量队员数据的副本库进行，一次性整表补齐仅留作未来独立明确批准步骤。
 - 隔离联测已取得企微登录、绑定及通知卡片回接的手机回执。正式环境变更须由维护者批准，独立核对可信域、回调和出口，并分别验证身份与消息通道。实现见[当前接入说明](reference/attendance-authz-wecom.md)。
 - 前端与 API 走同源 HTTPS。H5 续登 Cookie 为 `__Host-srvf_h5_refresh`，启用 Secure、HttpOnly 和 SameSite=Strict。企微浏览器授权的临时 Cookie 单独使用 SameSite=Lax。变更拓扑前须重新评审，不自行打开 credentialed CORS。
 - 2026-08-20 的 PG16、镜像与 readiness 验证仅为 `APP_ENV=smoke` 第一阶段，不是生产验收。
