@@ -182761,13 +182761,13 @@
             "type": "number",
             "minimum": 0,
             "maximum": 999.99,
-            "description": "一审认定贡献值，最多两位小数"
+            "description": "核定贡献值，最多两位小数，允许零分"
           },
           "reason": {
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
-            "description": "本人的一审调整理由"
+            "description": "本人的贡献值调整理由"
           }
         },
         "required": [
@@ -182821,7 +182821,7 @@
           "contributionChanges": {
             "minItems": 1,
             "maxItems": 2000,
-            "description": "仅需提交有变化的到场人员。原送审版保留，调整后另生成待终审版。",
+            "description": "一审或普通考勤终审通过时，可逐人调整到场贡献值。省略沿用原值，调整后另建版本。",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AdminSettlementContributionChangeDto"
@@ -182931,6 +182931,15 @@
             "minLength": 1,
             "maxLength": 500,
             "description": "通过时可选的审核备注"
+          },
+          "contributionChanges": {
+            "minItems": 1,
+            "maxItems": 2000,
+            "description": "一审或普通考勤终审通过时，可逐人调整到场贡献值。省略沿用原值，调整后另建版本。",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSettlementContributionChangeDto"
+            }
           }
         },
         "required": [
