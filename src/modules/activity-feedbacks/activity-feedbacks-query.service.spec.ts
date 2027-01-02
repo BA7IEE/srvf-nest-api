@@ -20,7 +20,10 @@ const ROW = {
   comment: '很好',
   createdAt: new Date('2026-02-01T00:00:00.000Z'),
   updatedAt: new Date('2026-02-02T00:00:00.000Z'),
-  member: { memberNo: 'V001', ...memberIdentityData('队员甲') },
+  // 模拟底层多取了身份资料，列表仍须逐项限定输出。
+  id: 'feedback-1',
+  memberId: 'member-1',
+  member: { memberNo: 'V001', ...memberIdentityData('队员甲'), nickname: '甲甲' },
 };
 
 function makeService() {
@@ -64,19 +67,15 @@ function makeService() {
 }
 
 describe('ActivityFeedbacksQueryService Admin read model', () => {
-  it('列表固定 3 次业务读，member 摘要随 relation select 批量返回', async () => {
+  it('列表固定 3 次业务读，不查队员，返回值只含评价内容和时间', async () => {
     const { service, activityFindFirst, feedbackFindMany, feedbackCount, authzExplain } =
       makeService();
 
     await expect(
       service.list('activity-1', { page: 2, pageSize: 10 }, CURRENT_USER),
-    ).resolves.toEqual({
+    ).resolves.toStrictEqual({
       items: [
         {
-          memberNo: 'V001',
-          realName: '队员甲',
-          nickname: null,
-          label: 'V001 · 队员甲',
           rating: 4,
           comment: '很好',
           createdAt: ROW.createdAt,
@@ -94,6 +93,9 @@ describe('ActivityFeedbacksQueryService Admin read model', () => {
     expect(activityFindFirst).toHaveBeenCalledTimes(1);
     expect(feedbackFindMany).toHaveBeenCalledTimes(1);
     expect(feedbackCount).toHaveBeenCalledTimes(1);
+    expect(feedbackCount).toHaveBeenCalledWith({
+      where: { activityId: 'activity-1', deletedAt: null },
+    });
     expect(feedbackFindMany).toHaveBeenCalledWith({
       where: { activityId: 'activity-1', deletedAt: null },
       select: {
@@ -101,7 +103,6 @@ describe('ActivityFeedbacksQueryService Admin read model', () => {
         comment: true,
         createdAt: true,
         updatedAt: true,
-        member: { select: { memberNo: true, realName: true, nickname: true } },
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       skip: 10,
@@ -198,6 +199,12 @@ describe('ActivityFeedbacksQueryService Admin read model', () => {
     await expect(
       setup.service.list('activity-1', { page: 1, pageSize: 20 }, CURRENT_USER),
     ).rejects.toMatchObject({ biz: BizCode.RBAC_FORBIDDEN });
+    await expect(setup.service.summary('activity-1', CURRENT_USER)).rejects.toMatchObject({
+      biz: BizCode.RBAC_FORBIDDEN,
+    });
+    expect(setup.feedbackAggregate).not.toHaveBeenCalled();
+    expect(setup.feedbackGroupBy).not.toHaveBeenCalled();
+    expect(setup.memberCount).not.toHaveBeenCalled();
     expect(setup.activityFindFirst).not.toHaveBeenCalled();
     expect(setup.feedbackFindMany).not.toHaveBeenCalled();
     expect(setup.feedbackCount).not.toHaveBeenCalled();

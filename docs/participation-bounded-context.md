@@ -23,7 +23,7 @@
 | [`src/modules/activity-registrations/`](../src/modules/activity-registrations/) | `ActivityRegistration` | 报名 5 态(`pending/pass/reject/cancelled/waitlisted`);活动 ↔ 队员 关联 |
 | [场次考勤](../src/modules/attendances/) | `AttendancePunchEvent` / `ParticipantServiceSegmentRevision` | 追加打卡事实，投影服务时段，结算按有效认定结果汇总。 |
 | [`src/modules/contribution-rules/`](../src/modules/contribution-rules/) | `ContributionRule` | 字典码键 lookup;配置实体而非流程实体 |
-| [`src/modules/activity-feedbacks/`](../src/modules/activity-feedbacks/) | `ActivityFeedback` | 已完结活动评价；App 以最新 active closure 下 committed present 结果与生效服务账判资格并锁本人；Admin 实名 list/summary；单次 aggregate 接入 activity participation-summary |
+| [`src/modules/activity-feedbacks/`](../src/modules/activity-feedbacks/) | `ActivityFeedback` | 已完结活动评价；App 以最新 active closure 下 committed present 结果与生效服务账判资格并锁本人；Admin 匿名 list/summary（不返回填写人身份）；单次 aggregate 接入 activity participation-summary |
 
 ### 2.2 Adjacent contexts(相邻上下文，不并入 participation module)
 
@@ -358,7 +358,7 @@ Certificate (不在 participation 图内)
 - [`src/modules/activity-registrations/`](../src/modules/activity-registrations/)
 - [场次考勤](../src/modules/attendances/)包含[位置策略](../src/modules/attendances/attendance-punch-location-policy.ts)、[二维码状态机](../src/modules/attendances/attendance-qr-state-machine.ts)、[打卡审计](../src/modules/attendances/attendance-punch-audit-recorder.ts)和[贡献计算](../src/modules/attendances/contribution-calculator.ts)。
 - [`src/modules/contribution-rules/`](../src/modules/contribution-rules/)
-- [`src/modules/activity-feedbacks/`](../src/modules/activity-feedbacks/) — App self 评价、Admin 实名列表/聚合与 activity summary 聚合出口
+- [`src/modules/activity-feedbacks/`](../src/modules/activity-feedbacks/) — App self 评价、Admin 匿名只读列表/聚合与 activity summary 聚合出口
 - [`src/modules/certificates/`](../src/modules/certificates/) — **明确排除**,作为对照引用
 - [`src/common/exceptions/biz-code.constant.ts`](../src/common/exceptions/biz-code.constant.ts) — BizCode 来源(其中 `ACTIVITY_CANCELLED_ATTENDANCE_FORBIDDEN` / `ATTENDANCE_REGISTRATION_ACTIVITY_MISMATCH` / `CONTRIBUTION_RULE_*` 等为跨模块共享词汇)
 
