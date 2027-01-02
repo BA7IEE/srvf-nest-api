@@ -29,7 +29,7 @@ export class AdminActivityFeedbacksController {
   @Get('feedbacks')
   @RequiresPermission('attendance.read.sheet', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({
-    summary: '分页查看活动评价与评价人摘要 [rbac: attendance.read.sheet]',
+    summary: '分页查看活动评价 [rbac: attendance.read.sheet]',
   })
   @ApiWrappedPageResponse(AdminActivityFeedbackListItemDto)
   @ApiBizErrorResponse(

@@ -6,7 +6,6 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
-import { toMemberLabelFields } from '../../common/identity/member-label.util';
 import {
   ActivityFeedbackAggregateDto,
   AdminActivityFeedbackListItemDto,
@@ -31,7 +30,7 @@ export class ActivityFeedbacksQueryService {
     await this.assertCanReadActivity(activityId, currentUser);
     await this.findActivityOrThrow(activityId);
 
-    // 正常路径固定 3 次业务读：Activity exists + items + count；Member 摘要 relation select 批量取。
+    // 正常路径固定 3 次业务读：Activity exists + items + count，不读取评价人资料。
     const where = { activityId, deletedAt: null } as const;
     const [rows, total] = await Promise.all([
       this.prisma.activityFeedback.findMany({
@@ -41,7 +40,6 @@ export class ActivityFeedbacksQueryService {
           comment: true,
           createdAt: true,
           updatedAt: true,
-          member: { select: { memberNo: true, realName: true, nickname: true } },
         },
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         skip: (query.page - 1) * query.pageSize,
@@ -52,7 +50,6 @@ export class ActivityFeedbacksQueryService {
 
     return {
       items: rows.map((row) => ({
-        ...toMemberLabelFields(row.member),
         rating: row.rating,
         comment: row.comment,
         createdAt: row.createdAt,

@@ -220,7 +220,7 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 活动轴   admin/v1/activities/:id
            ├─ /registrations            报名(activityId 是路径必填段)
            ├─ /check-ins                GPS 打卡证据复核
-           ├─ /feedbacks · /feedback-summary  实名评价列表/聚合
+           ├─ /feedbacks · /feedback-summary  匿名评价列表/聚合（不返回填写人身份）
            └─ /reconciliation · /participation-summary  跨报名×考勤核对/汇总
 队员轴   admin/v1/members/:id
            ├─ /certificates  /memberships  /profile
@@ -257,7 +257,7 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 | 报名 tab                                        | `GET /api/admin/v1/activities/:id/registrations?statusCode=` · `POST` 代报名（仅 legacy 活动；v1.1 live session、active Form 或 active 场次/岗位资格规则统一返 `21038`，本刀没有后台代报名/导入替代入口） · `PATCH .../:rid/{approve,reject,cancel}`（旧 legacy pending 无 identity/preference、随后出现 active 场次/岗位 RuleSet 时 approve 也返 `21038`） · `POST .../:rid/reopen`(v0.40.0 审批后悔药 reject→pending)· `PATCH .../{bulk-approve,bulk-reject}`(1–100 条逐项结果) · `GET .../export`(CSV) |
 | 结算审核 | `GET /api/admin/v1/attendance-settlements` 按审核阶段筛选，操作对象为结算版本。 |
 | 原始现场证据 | `GET /api/admin/v1/activities/:activityId/check-ins` 只读核对，不生成考勤单。 |
-| 评价 tab / 汇总卡                               | `GET /api/admin/v1/activities/:id/feedbacks?page=&pageSize=` · `GET .../:id/feedback-summary`；两者复用 `attendance.read.sheet` + activity ref                                                                                                                                                                                                                                                                                                                                                            |
+| 评价 tab / 汇总卡                               | `GET /api/admin/v1/activities/:id/feedbacks?page=&pageSize=` · `GET .../:id/feedback-summary`；两者复用 `attendance.read.sheet` + activity ref，列表只返回星级、评语、评价时间，不回传填写人身份                                                                                                                                                                                                                                                                                                                                                            |
 | 结算审核详情 | `GET /api/admin/v1/attendance-settlements/:settlementVersionId/review-detail` |
 | 参与核对 / 汇总                                 | `GET /api/admin/v1/activities/:id/reconciliation`(**仅 completed**) · `GET .../:id/participation-summary`；两者均需 `attendance.read.sheet` + `activity-registration.read.record`                                                                                                                                                                                                                                                                                                                         |
 
