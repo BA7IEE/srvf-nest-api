@@ -32,7 +32,32 @@ import { E4PreparePhaseDiagnostic } from '../helpers/e4-prepare-phase-diagnostic
 import request from 'supertest';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import type { AppActivityTimeCorrectionPrepareResultDto } from '../../src/modules/activities/dto/app/app-activity-time-correction.dto';
+import {
+  applyForCorrection,
+  checkGrant,
+  correctionSubmission,
+  createReviewFixture,
+  decrease,
+  decreaseFromSeven,
+  expectPreflightRefusal,
+  finalApproval,
+  finalPermission,
+  firstPermission,
+  firstReview,
+  newlyLate,
+  observePrepare,
+  official,
+  originallyLate,
+  prepareCommit,
+  reviewDepartmentId,
+  transferPrimary,
+  verifyPosting,
+  type ReviewFixture,
+} from '../helpers/activity-ordinary-correction-review.fixture';
+import { expectBizError } from '../helpers/biz-code.assert';
 import { CorrectionApplicationService } from '../../src/modules/activities/correction-application.service';
+import { HumanCorrectionItemAuthority } from '../../src/modules/activities/human-correction-item-authority';
 import { ActivityTimeCorrectionCommandService } from '../../src/modules/activities/activity-time-correction-command.service';
 import { probeOpenCorrectionCommit } from '../helpers/r5-open-phase-guard-probe';
 import { CorrectionAuditRecorder } from '../../src/modules/activities/correction-audit-recorder';
@@ -5437,6 +5462,508 @@ describe('D7-1 recognition correction real transaction', () => {
     },
     largeCaseMs,
   );
+});
+
+// 同一受控套件、同一认证应用。由驱动先校验两份来源并绑定目录，准备和入账只走真实手机接口。
+describe('D7 完结后更正的两审与差额入账', () => {
+  let f: ReviewFixture;
+  const previousGate = process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
+  beforeEach(async () => {
+    process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
+    f = await createReviewFixture('authenticated');
+  });
+  afterEach(async () => {
+    try {
+      await closeD13Fixture(f);
+    } finally {
+      if (previousGate === undefined) delete process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
+      else process.env.ACTIVITY_V11_WORKFLOW_ENABLED = previousGate;
+    }
+  });
+
+  it('已绑定的隔离实例仍拒绝以夹具连接代替更正调用角色', async () => {
+    await expectPreflightRefusal(f, 'wrong-role');
+  });
+
+  it('共享 caller、非可信登录和可信登录自身都不能取得底表写权或切到执行身份', async () => {
+    const app = humanCorrectionTestApp(f);
+    const ordinary = app.get(PrismaService);
+    const trusted = humanCorrectionTestClient(f);
+    expect(ordinary).not.toBe(trusted);
+    expect(ordinary).not.toBe(f.db);
+    const check = async (
+      client: Pick<PrismaService, '$transaction'>,
+      isTrusted: boolean,
+      reset: boolean,
+      sql: Prisma.Sql,
+    ) => {
+      await expect(
+        client.$transaction(async (tx) => {
+          if (reset) await tx.$executeRaw`SET LOCAL ROLE NONE`;
+          const profile = await tx.$queryRaw`
+            SELECT session_user='r5_human_queue_login_20261030_q1' AS trusted,
+              session_user='r5_untrusted_caller_login_20261030_q1' AS untrusted,
+              current_user='r5_boundary_caller_h7c6' AS shared,
+              current_user=session_user AS own,
+              NOT (SELECT prosecdef FROM pg_proc WHERE oid='public.r5_review_completed(text,text,text,text,jsonb)'::regprocedure) AS invoker,
+              has_table_privilege(current_user,'public.r5_review_lookup','SELECT') AS lookup,
+              has_table_privilege(current_user,'public.r5_review_append','INSERT') AS append,
+              has_function_privilege(current_user,
+                'public.r5_review_completed(text,text,text,text,jsonb)','EXECUTE') AS callable,
+              has_any_column_privilege(current_user,'public."AttendanceCorrectionStep"',
+                'SELECT,INSERT,UPDATE,REFERENCES') OR
+              has_table_privilege(current_user,'public."AttendanceCorrectionStep"',
+                'DELETE,TRUNCATE,TRIGGER') AS direct`;
+          expect(profile).toStrictEqual([
+            {
+              trusted: isTrusted,
+              untrusted: !isTrusted,
+              shared: !reset,
+              own: reset,
+              callable: isTrusted && reset,
+              invoker: true,
+              lookup: isTrusted && reset,
+              append: isTrusted && reset,
+              direct: false,
+            },
+          ]);
+          await tx.$executeRaw(sql);
+          throw new Error('未能拒绝不允许的更正操作');
+        }),
+      ).rejects.toMatchObject({ code: 'P2010', meta: { code: '42501' } });
+    };
+    for (const reset of [false, true]) {
+      for (const [client, isTrusted] of [
+        [ordinary, false],
+        [trusted, true],
+      ] as const) {
+        if (!isTrusted || !reset) {
+          await check(
+            client,
+            isTrusted,
+            reset,
+            Prisma.sql`SELECT value FROM public.r5_review_lookup`,
+          );
+          await check(
+            client,
+            isTrusted,
+            reset,
+            Prisma.sql`INSERT INTO public.r5_review_append ("requestVersion") SELECT 0 WHERE false`,
+          );
+          for (const op of ['steps', 'append'])
+            await check(
+              client,
+              isTrusted,
+              reset,
+              Prisma.sql`SELECT public.r5_review_completed(${op},'synthetic',NULL,NULL,NULL)`,
+            );
+        }
+        for (const sql of [
+          Prisma.sql`SELECT "requestVersion" FROM public.r5_review_append LIMIT 0`,
+          Prisma.sql`UPDATE public.r5_review_append SET note='拒绝改写' WHERE false`,
+          Prisma.sql`DELETE FROM public.r5_review_append WHERE false`,
+          Prisma.sql`SELECT "requestVersion" FROM public."AttendanceCorrectionStep" LIMIT 0`,
+          Prisma.sql`INSERT INTO public."AttendanceCorrectionStep" ("requestVersion") SELECT 0 WHERE false`,
+          Prisma.sql`SELECT "memberId" FROM public.member_organization_memberships LIMIT 0`,
+          Prisma.sql`SELECT id FROM public."Member" WHERE false FOR UPDATE`,
+          Prisma.sql`SELECT id FROM public."User" WHERE false FOR UPDATE`,
+          Prisma.sql`SELECT id FROM public."Organization" WHERE false FOR SHARE`,
+          Prisma.sql`SET LOCAL ROLE r5_review_executor_20270101`,
+        ])
+          await check(client, isTrusted, reset, sql);
+      }
+    }
+
+    // 合法连接仍须走原事务预检，错误摘要应由受限追加本身拒绝。
+    const authority = humanCorrectionTestService(f, HumanCorrectionItemAuthority);
+    await expect(
+      trusted.$transaction((tx) =>
+        authority.appendStepInTx(tx, {
+          activityId: 'synthetic',
+          settlementRunId: 'synthetic',
+          baseSettlementVersionId: 'synthetic',
+          baseClosureRevision: 1,
+          correctionRequestId: 'synthetic',
+          requestVersion: 0,
+          stageCode: 'submit',
+          actionCode: 'submit',
+          runStatus: 'correction_open',
+          actorUserId: 'synthetic',
+          actorMemberId: 'synthetic',
+          operationHash: 'invalid',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'P2010', meta: { code: '23514' } });
+  });
+
+  it.each([
+    { label: '19 点开场原 21 点到场已迟到，改为 19 点', expected: originallyLate, late: true },
+    { label: '21 点开场原 21 点到场，改为 23 点会迟到', expected: newlyLate, late: false },
+  ])('$label，拒绝申请并保留原账与关账', async ({ expected, late }) => {
+    const { activityId, submit, prior, segment, before, memberId } = await correctionSubmission(
+      f,
+      expected,
+    );
+    expect(segment).toMatchObject({ lateFlag: late, earlyLeaveFlag: false });
+    expect(prior).toMatchObject({ lateFlag: late, earlyLeaveFlag: false });
+    const where = { activityId };
+    const state = async () => ({
+      requests: await f.db.attendanceCorrectionRequest.count({ where }),
+      steps: await f.db.attendanceCorrectionStep.count({ where }),
+      run: await f.db.attendanceSettlementRun.findUniqueOrThrow({ where }),
+      closures: await f.db.activitySettlementClosureRevision.findMany({ where }),
+      days: await f.db.memberContributionDayState.findMany({
+        where: { memberId: { in: [memberId, f.creator.memberId] } },
+        orderBy: { id: 'asc' },
+      }),
+    });
+    const closed = await state();
+    expect(closed).toMatchObject({
+      requests: 0,
+      steps: 0,
+      run: { statusCode: 'closed' },
+      closures: [{ revision: 1, statusCode: 'active' }],
+    });
+    expectBizError(await submit(), BizCode.CORRECTION_CHANGE_SET_INVALID);
+    expect(await state()).toEqual(closed);
+    expect(await official(f, activityId)).toEqual(before);
+  });
+
+  it('乙一审、丙终审处理成功只净补 2 小时，丢失回执后按原键再办', async () => {
+    const a = await applyForCorrection(f);
+    const version = await firstReview(f, a);
+    const final = await a.review(f.finalReviewer.auth, version).expect(200);
+    expect(final.body.data).toMatchObject({
+      requestId: a.requestId,
+      outcome: 'reviewed',
+      statusCode: 'approved',
+      reviewedByUserId: f.finalReviewer.id,
+      replayed: false,
+    });
+    await a.unchanged();
+    const reviews = await a.audits('correction-review');
+    expect(reviews.map((r) => r.actorUserId).sort()).toEqual(
+      [f.reviewer.id, f.finalReviewer.id].sort(),
+    );
+    expect(
+      await f.db.attendanceCorrectionStep.findMany({
+        where: { correctionRequestId: a.requestId },
+        orderBy: { requestVersion: 'asc' },
+      }),
+    ).toMatchObject([
+      { stageCode: 'submit', actorMemberId: f.creator.memberId },
+      { stageCode: 'first', actorMemberId: f.reviewer.memberId, note: '复核到离记录' },
+      { stageCode: 'final', actorMemberId: f.finalReviewer.memberId, previousVersion: version },
+    ]);
+    const retryFinal = await a.review(f.finalReviewer.auth, version).expect(200);
+    expect(retryFinal.body.data).toMatchObject({ statusCode: 'approved', replayed: true });
+    expect(await a.audits('correction-review')).toHaveLength(2);
+    await a.unchanged();
+    const expectedBaseSettlementVersionId = a.baseSettlementVersionId;
+    const observation = observePrepare(f, a);
+    const response = await a
+      .post('prepare', f.finalReviewer.auth, {
+        expectedBaseSettlementVersionId,
+        operationKey: f.key('prepare'),
+      })
+      .expect(observation.capture)
+      .expect(200)
+      .catch(observation.rethrow);
+    const prepared = response.body.data as AppActivityTimeCorrectionPrepareResultDto;
+    expect(prepared).toMatchObject({ requestId: a.requestId, replayed: false });
+    expect(await official(f, a.activityId)).toEqual(a.before);
+    const body = {
+      expectedBaseSettlementVersionId,
+      correctionApplicationId: prepared.applicationId,
+      postingBatchId: prepared.postingBatchId,
+      operationKey: f.key('commit'),
+    };
+    const commit = () => a.post('commit', f.finalReviewer.auth, body).expect(200);
+    await commit(); // 丢弃首次响应体。重试只用准备回执和原先的请求，不派新键。
+    const once = await official(f, a.activityId);
+    expect(once.receipts).toHaveLength(1);
+    const replay = await commit();
+    expect(replay.body.data).toMatchObject({
+      requestId: a.requestId,
+      applicationId: prepared.applicationId,
+      postingBatchId: prepared.postingBatchId,
+      settlementVersionId: prepared.settlementVersionId,
+      applicationStatus: 'committed',
+      correctionStatus: 'applied',
+      replayed: true,
+    });
+    expect(await official(f, a.activityId)).toEqual(once);
+    expect(await a.audits('correction-commit')).toEqual([
+      { actorUserId: f.finalReviewer.id, createdAt: expect.any(Date) },
+    ]);
+    await verifyPosting(f, a, prepared);
+
+    // 过账只撤销旧关账。沿用同一有队员身份的负责人，经关账本身的权限和版本检查。
+    const revisions = () =>
+      f.db.activitySettlementClosureRevision.findMany({
+        where: { activityId: a.activityId },
+        orderBy: { revision: 'asc' },
+        select: {
+          revision: true,
+          statusCode: true,
+          supersededByCorrectionId: true,
+          settlementVersionId: true,
+          postingBatchId: true,
+        },
+      });
+    const old = {
+      revision: 1,
+      statusCode: 'superseded',
+      supersededByCorrectionId: a.requestId,
+      settlementVersionId: a.baseSettlementVersionId,
+    };
+    expect(await revisions()).toMatchObject([old]);
+    const reclose = (expectedSettlementVersionId: string, operationKey: string) =>
+      request(httpServer(f.app))
+        .post(a.base + '/settlement/close')
+        .set('Authorization', f.creator.auth)
+        .send({
+          expectedSettlementVersionId,
+          expectedPostingBatchId: prepared.postingBatchId,
+          operationKey,
+        });
+    expectBizError(
+      await reclose(a.baseSettlementVersionId, f.key('stale')),
+      BizCode.ACTIVITY_CLOSURE_EXPECTED_SETTLEMENT_VERSION_MISMATCH,
+    );
+    expect(await revisions()).toMatchObject([old]);
+    const key = f.key('reclose');
+    for (const replayed of [false, true]) {
+      const response = await reclose(prepared.settlementVersionId, key).expect(200);
+      expect(response.body.data.gaps).toEqual([]);
+      expect(response.body.data).toMatchObject({
+        outcome: 'closed',
+        revision: 2,
+        settlementVersionId: prepared.settlementVersionId,
+        postingBatchId: prepared.postingBatchId,
+        replayed,
+      });
+    }
+    expect(await revisions()).toMatchObject([
+      old,
+      {
+        revision: 2,
+        statusCode: 'active',
+        supersededByCorrectionId: null,
+        settlementVersionId: prepared.settlementVersionId,
+        postingBatchId: prepared.postingBatchId,
+      },
+    ]);
+  });
+
+  it('部门外负责人可发起，同一丙越级被拒、一审后获准，原键重放只补两小时', async () => {
+    const a = await applyForCorrection(f);
+    expect(
+      await f.db.memberOrganizationMembership.findMany({
+        where: {
+          memberId: f.creator.memberId,
+          membershipType: 'PRIMARY',
+          status: 'ACTIVE',
+          deletedAt: null,
+        },
+        select: { organizationId: true },
+      }),
+    ).toEqual([{ organizationId: f.organizationId }]);
+    await checkGrant(f, a, f.reviewer, firstPermission);
+    await checkGrant(f, a, f.finalReviewer, finalPermission);
+    const initial = await a.record();
+    expectBizError(await a.review(f.finalReviewer.auth, a.requestVersion), BizCode.RBAC_FORBIDDEN);
+    expect(await a.record()).toEqual(initial);
+    expect(await a.audits('correction-review')).toHaveLength(0);
+    await a.unchanged();
+    const version = await firstReview(f, a);
+    await finalApproval(f, a, version);
+    const { prepared, commit } = await prepareCommit(f, a);
+    await commit().expect(200);
+    const once = await official(f, a.activityId);
+    expect((await commit().expect(200)).body.data).toMatchObject({
+      postingBatchId: prepared.postingBatchId,
+      correctionStatus: 'applied',
+      replayed: true,
+    });
+    expect(await official(f, a.activityId)).toEqual(once);
+    expect(await a.audits('correction-commit')).toHaveLength(1);
+    await verifyPosting(f, a, prepared);
+  });
+
+  it.each([
+    { label: '7→5 到场改为 21 点只扣两小时，保留核定分', expected: decreaseFromSeven },
+    { label: '到场改为 23 点只扣两小时，跨过计分门槛仍保留核定分', expected: decrease },
+  ])('$label，调离后不再返回成功回执', async ({ expected }) => {
+    const a = await applyForCorrection(f, expected);
+    await finalApproval(f, a, await firstReview(f, a));
+    const { prepared, commit } = await prepareCommit(f, a);
+    await commit().expect(200); // 丢弃首次回执，以准备时的同一批次和操作键重试。
+    const once = await official(f, a.activityId);
+    expect((await commit().expect(200)).body.data).toMatchObject({
+      requestId: a.requestId,
+      postingBatchId: prepared.postingBatchId,
+      correctionStatus: 'applied',
+      replayed: true,
+    });
+    expect(await official(f, a.activityId)).toEqual(once);
+    await verifyPosting(f, a, prepared);
+    const applied = await a.record();
+    await f.db.$transaction((tx) =>
+      transferPrimary(tx, f.finalReviewer.memberId, reviewDepartmentId, f.organizationId),
+    );
+    await checkGrant(f, a, f.finalReviewer, finalPermission, f.organizationId);
+    expectBizError(await commit(), BizCode.RBAC_FORBIDDEN);
+    expect(await a.record()).toEqual(applied);
+    expect(await official(f, a.activityId)).toEqual(once);
+    expect(await a.audits('correction-commit')).toHaveLength(1);
+  });
+
+  // 认证驱动每个客户端只有一条连接。用持锁事务核实本次 P 连接的等待，
+  // 不在同一客户端另借连接，也不把请求发出等同于已经阻塞。
+  async function leaveDuringCommitWait(
+    activityId: string,
+    commit: () => PromiseLike<request.Response>,
+  ): Promise<request.Response> {
+    const caller = humanCorrectionTestClient(f);
+    const [{ pid }] = await caller.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+    let pending: Promise<request.Response> | undefined;
+    try {
+      await f.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${activityId} FOR UPDATE`;
+        pending = Promise.resolve(commit());
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          const [row] = await tx.$queryRaw<{ blocked: boolean }[]>`
+            SELECT pg_backend_pid() = ANY(pg_blocking_pids(${pid}::int)) AS blocked
+          `;
+          if (row.blocked) {
+            const waiting = await tx.$queryRaw<{ pid: number }[]>`
+              SELECT pid FROM pg_stat_activity
+              WHERE datname = current_database() AND pid = ${pid}::int AND wait_event_type = 'Lock'
+                AND query LIKE '%FROM "Activity"%FOR %'
+            `;
+            expect(waiting).toEqual([{ pid }]);
+            await transferPrimary(
+              tx,
+              f.finalReviewer.memberId,
+              reviewDepartmentId,
+              f.organizationId,
+            );
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        throw new Error('未观察到更正提交等待活动锁');
+      });
+    } finally {
+      await pending;
+    }
+    if (!pending) throw new Error('未发起更正提交');
+    return pending;
+  }
+
+  it('准备后等提交锁时调离，保留原准备单，禁止入账、重试或生成通知', async () => {
+    const a = await applyForCorrection(f);
+    await finalApproval(f, a, await firstReview(f, a));
+    const { prepared, commit } = await prepareCommit(f, a);
+    const applying = await a.record();
+    const application = () =>
+      f.db.correctionApplication.findUniqueOrThrow({ where: { id: prepared.applicationId } });
+    const prior = await application();
+    expect(prior).toMatchObject({
+      statusCode: 'preparing',
+      newPostingBatchId: prepared.postingBatchId,
+    });
+    const denied = await leaveDuringCommitWait(a.activityId, commit);
+    await checkGrant(f, a, f.finalReviewer, finalPermission, f.organizationId);
+    expectBizError(denied, BizCode.RBAC_FORBIDDEN);
+    expectBizError(await commit(), BizCode.RBAC_FORBIDDEN);
+    expect(await a.record()).toEqual(applying);
+    expect(await application()).toEqual(prior);
+    expect(await a.audits('correction-prepare')).toHaveLength(1);
+    expect(await a.audits('correction-commit')).toHaveLength(0);
+    expect(await official(f, a.activityId)).toEqual(a.before);
+  });
+
+  it('最后一笔审计写入后失败，全笔回滚并以原键重试和重放', async () => {
+    const a = await applyForCorrection(f);
+    await finalApproval(f, a, await firstReview(f, a));
+    const { prepared, commit } = await prepareCommit(f, a);
+    const state = async () => ({
+      request: await a.record(),
+      application: await f.db.correctionApplication.findUniqueOrThrow({
+        where: { id: prepared.applicationId },
+      }),
+      batch: await f.db.ledgerPostingBatch.findUniqueOrThrow({
+        where: { id: prepared.postingBatchId },
+      }),
+      steps: await f.db.attendanceCorrectionStep.findMany({
+        where: { correctionRequestId: a.requestId },
+        orderBy: { requestVersion: 'asc' },
+      }),
+      audits: await a.audits('correction-commit'),
+      ledger: await official(f, a.activityId),
+    });
+    const before = await state();
+    expect(before.audits).toHaveLength(0);
+    const recorder = humanCorrectionTestService(f, CorrectionAuditRecorder);
+    const logCommit = recorder.logCommit.bind(recorder);
+    let staged: { audits: number; receipts: number; notices: number } | undefined;
+    const fault = jest.spyOn(recorder, 'logCommit').mockImplementationOnce(async (args) => {
+      await logCommit(args);
+      staged = {
+        audits: await args.tx.auditLog.count({
+          where: {
+            resourceType: 'activity',
+            resourceId: a.activityId,
+            success: true,
+            AND: [
+              { context: { path: ['extra', 'operation'], equals: 'correction-commit' } },
+              { context: { path: ['extra', 'correctionRequestId'], equals: a.requestId } },
+            ],
+          },
+        }),
+        receipts: await args.tx.participationTimeCorrectionCommitReceipt.count({
+          where: { postingBatchId: prepared.postingBatchId },
+        }),
+        notices: await args.tx.notificationOutboxIntent.count({
+          where: {
+            eventKey: {
+              in: [
+                `settlement-ledger-commit:${prepared.postingBatchId}`,
+                `correction-applied:${a.requestId}:${a.memberId}`,
+              ],
+            },
+          },
+        }),
+      };
+      throw new Error('合成用例在提交事务末尾中断');
+    });
+    try {
+      const failed = await commit();
+      expect(fault).toHaveBeenCalledTimes(1);
+      expect(staged).toEqual({ audits: 1, receipts: 1, notices: 2 });
+      expect({ status: failed.status, code: failed.body.code }).toEqual({
+        status: BizCode.INTERNAL_ERROR.httpStatus,
+        code: BizCode.INTERNAL_ERROR.code,
+      });
+    } finally {
+      fault.mockRestore();
+    }
+    expect(await state()).toEqual(before);
+    const retry = await commit().expect(200);
+    expect(retry.body.data).toMatchObject({ correctionStatus: 'applied', replayed: false });
+    const once = await state();
+    expect(once.audits).toHaveLength(1);
+    expect((await commit().expect(200)).body.data).toMatchObject({
+      postingBatchId: prepared.postingBatchId,
+      correctionStatus: 'applied',
+      replayed: true,
+    });
+    expect(await state()).toEqual(once);
+    await verifyPosting(f, a, prepared);
+  });
 });
 
 scratchLifecycle.finish();

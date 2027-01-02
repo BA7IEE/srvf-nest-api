@@ -413,6 +413,29 @@ describe('D7-2 V3 事实更正闭集', () => {
     ],
   ])('%s ⇒ 拒绝', (_label, raw) => expectRejected(raw));
 
+  it('V3 省略人员结果仍校验单段上限，24 小时可解析，多一分钟拒绝', () => {
+    const timed = (minutes: number) => {
+      const checkOutAt = new Date(Date.parse(segment().checkInAt) + minutes * 60000).toISOString();
+      return v3({
+        segments: [segment({ checkOutAt, serviceHours: (minutes / 60).toFixed(2) })],
+        allocations: [
+          allocation({
+            recognitionModeCode: 'automatic',
+            manualReason: null,
+            slices: [],
+            evidenceAttachmentIds: [],
+          }),
+        ],
+        timeCorrection: {
+          ...v3().timeCorrection,
+          items: [{ rootEntryId: 'root-1', recognizedSeconds: minutes * 60 }],
+        },
+      });
+    };
+    expect(parseCorrectionChangeSet(timed(1440)).segments[0].serviceHours).toBe(24);
+    expectRejected(timed(1441));
+  });
+
   it('限制每分配的证据与全请求的结果规模', () => {
     expectRejected(
       v3({

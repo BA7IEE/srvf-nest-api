@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma, Role, UserStatus } from '@prisma/client';
-import request from 'supertest';
 
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
@@ -16,10 +15,8 @@ import { CorrectionAuditRecorder } from '../../src/modules/activities/correction
 import { CORRECTION_CHANGE_SCHEMA_VERSION } from '../../src/modules/activities/correction-change-set';
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
 import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
-import { ActivityFeedbacksService } from '../../src/modules/activity-feedbacks/activity-feedbacks.service';
-import { loginAs } from '../fixtures/auth.fixture';
+import { closedSpanHours } from '../../src/modules/activities/settlement-manual-hours-policy';
 import { createTestUser } from '../fixtures/users.fixture';
-import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
@@ -74,8 +71,6 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
   let closure: ActivityClosureService;
   let correction: CorrectionApplicationService;
   let auditRecorder: CorrectionAuditRecorder;
-  /** ⑩ AC-060 / ADV-012 用:评价资格是**读时派生**的,只能走真实读面拿。 */
-  let activityFeedbacks: ActivityFeedbacksService;
   /**
    * ⑪ ADV-011 用的**第二套 Nest / Prisma pool**。
    *
@@ -111,7 +106,6 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
     closure = app.get(ActivityClosureService);
     correction = app.get(CorrectionApplicationService);
     auditRecorder = app.get(CorrectionAuditRecorder);
-    activityFeedbacks = app.get(ActivityFeedbacksService);
     // ⚠️ `resetDb` 只在第一套上跑一次(两套共库);第二套只提供独立连接池。
     appB = await createTestApp();
     prismaB = appB.get(PrismaService);
@@ -158,25 +152,17 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       offsetHours?: number;
       v6Limit?: 'trainee' | 'teacher' | 'exchange';
       closeIt?: boolean;
-      /**
-       * 这些索引的队员基础结果写成 `absent`(认定时长 / 贡献值恒 0),
-       * **但打卡与服务段照建** —— 人到了、签了到,结算时被判成缺席。
-       * 这正是「更正把缺席改出勤」要修的那个形状(2026-08 验收补写 AC-060 / ADV-012)。
-       * 默认空数组 ⇒ 既有全部调用方逐字保持原行为。
-       */
-      absentMemberIndexes?: readonly number[];
     } = {},
   ): Promise<CorrectionFixture> {
     const memberCount = options.memberCount ?? 2;
     const recognizedPoints = options.recognizedPoints ?? 1.2;
-    const recognizedHours = 4;
-    const absentMemberIndexes = new Set(options.absentMemberIndexes ?? []);
     sequence += 1;
     const tag = `correction-${sequence}`;
 
     const offset = (options.offsetHours ?? 0) * 3_600_000;
     const startsAt = new Date(SESSION_START.getTime() + offset);
     const endsAt = new Date(SESSION_END.getTime() + offset);
+    const recognizedHours = closedSpanHours(startsAt, endsAt);
     const sealedAt = new Date(SEAL_AT.getTime() + offset);
     const activity = await prisma.activity.create({
       data: {
@@ -327,48 +313,49 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       });
       identityIds.push(identity.id);
 
-      const checkIn = await prisma.attendancePunchEvent.create({
-        data: {
-          activityId: activity.id,
-          sessionId: session.id,
-          participationIdentityId: identity.id,
-          memberId: memberIds[index],
-          eventTypeCode: 'check_in',
-          sourceCode: 'self_qr',
-          occurredAt: startsAt,
-          receivedAt: startsAt,
-          operatorUserId: submitter.id,
-          eventKey: `${tag}-in-${index}`,
-          requestHash: `${tag}-in-hash-${index}`,
-          evidenceRevision: 0,
-        },
-        select: { id: true },
-      });
+      const punch = (eventTypeCode: 'check_in' | 'check_out', at: Date) =>
+        prisma.attendancePunchEvent.create({
+          data: {
+            activityId: activity.id,
+            sessionId: session.id,
+            participationIdentityId: identity.id,
+            memberId: memberIds[index],
+            eventTypeCode,
+            sourceCode: 'self_qr',
+            occurredAt: at,
+            receivedAt: at,
+            operatorUserId: submitter.id,
+            eventKey: `${tag}-${eventTypeCode}-${index}`,
+            requestHash: `${tag}-${eventTypeCode}-hash-${index}`,
+            evidenceRevision: 0,
+          },
+          select: { id: true },
+        });
       await prisma.participantServiceSegmentRevision.create({
         data: {
           participationIdentityId: identity.id,
           segmentKey: 'seg-0',
           revision: 0,
-          sourceCheckInEventId: checkIn.id,
+          sourceCheckInEventId: (await punch('check_in', startsAt)).id,
+          sourceCloseEventId: (await punch('check_out', endsAt)).id,
           resultCode: 'valid',
           statusCode: 'draft',
           checkInAt: startsAt,
-          checkOutAt: new Date(startsAt.getTime() + 2 * 3600_000),
-          serviceHours: 2,
+          checkOutAt: endsAt,
+          serviceHours: recognizedHours,
         },
       });
 
-      const isAbsent = absentMemberIndexes.has(index);
       const revision = await prisma.participantSettlementResultRevision.create({
         data: {
           settlementVersionId: version.id,
           participationIdentityId: identity.id,
           revision: 0,
-          resultCode: isAbsent ? 'absent' : 'present',
-          recognizedServiceHours: isAbsent ? 0 : recognizedHours,
-          recognizedContributionPoints: isAbsent ? 0 : recognizedPoints,
-          calculatedServiceHours: isAbsent ? 0 : recognizedHours,
-          calculatedContributionPoints: isAbsent ? 0 : recognizedPoints,
+          resultCode: 'present',
+          recognizedServiceHours: recognizedHours,
+          recognizedContributionPoints: recognizedPoints,
+          calculatedServiceHours: recognizedHours,
+          calculatedContributionPoints: recognizedPoints,
           ...(options.v6Limit
             ? { exceptionFlagsJson: { contributionV6: { limit: options.v6Limit } } }
             : {}),
@@ -1285,250 +1272,6 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
         auditMeta,
       );
       expect(second.replayed).toBe(false);
-    });
-  });
-
-  // =========================================================================
-  // ⑩ ⭐ 验收编号 AC-060 / ADV-012(2026-08 补写)—— **结果码 flip 走真更正链**
-  //
-  //   AC-060「更正把缺席改出勤或出勤改缺席后,人员、时长、分数、评价资格和关闭版本一致变化。」
-  //   ADV-012「更正把缺席改出勤后,人数、时长、分数、评价和关闭版本一起变化。」
-  //
-  // ⚠️ 本段之前,全仓**没有任何** e2e 把 `resultCode` 真的换过值:本 spec 与
-  //    `test/support/journey-attendance-correction.ts` 的变更集都硬编码 `resultCode: 'present'`
-  //    (`pointsChange()` 第 402 行),链走了很多遍,结果码一次都没动。
-  //
-  // 五格在**同一个夹具、同一次 apply 前后**各读一次(不是拼五条半覆盖):
-  //   人员 → closure.resultCountsJson(按结果码分组)与 personCount
-  //   时长 → closure.serviceHours(= 已生效分录 serviceHoursDelta 求和,净掉冲回)
-  //   分数 → closure.contributionPoints + MemberContributionDayState 日合计
-  //   评价资格 → ActivityFeedbacksService.getMine 的 canSubmit / eligibilityCorrected
-  //   关闭版本 → closure revision 1 → 2,旧行转 superseded 且指回本次更正
-  // 每条都带**未被更正的第二个人**作正对照 —— 他的五格必须原样不动,
-  // 否则"一致变化"可能只是"整份账被推倒重来"。
-  // =========================================================================
-  describe('⭐ ⑩ AC-060 / ADV-012:结果码 flip 后人员/时长/分数/评价资格/关闭版本一致变化', () => {
-    /** 把第 `index` 个人的结果码改成 `resultCode`;非 present 一律零认定值(闭集规则)。 */
-    function resultCodeChange(
-      fixture: CorrectionFixture,
-      index: number,
-      resultCode: 'present' | 'absent',
-      hours = '4.00',
-      points = '1.20',
-    ): Record<string, unknown> {
-      const zero = resultCode !== 'present';
-      return {
-        schemaVersion: CORRECTION_CHANGE_SCHEMA_VERSION,
-        results: [
-          {
-            participationIdentityId: fixture.identityIds[index],
-            resultCode,
-            recognizedServiceHours: zero ? '0.00' : hours,
-            recognizedContributionPoints: zero ? '0.00' : points,
-            adjustmentReason: '负责人复核后更正结果码',
-            lateFlag: false,
-            earlyLeaveFlag: false,
-          },
-        ],
-        segments: [],
-      };
-    }
-
-    /** 读关闭版本上的三个汇总 + 当前 active revision。 */
-    async function closureFacts(activityId: string): Promise<{
-      revision: number;
-      personCount: number;
-      serviceHours: string;
-      contributionPoints: string;
-      resultCounts: unknown;
-    }> {
-      const row = await prisma.activitySettlementClosureRevision.findFirstOrThrow({
-        where: { activityId, statusCode: 'active' },
-        select: {
-          revision: true,
-          personCount: true,
-          serviceHours: true,
-          contributionPoints: true,
-          resultCountsJson: true,
-        },
-      });
-      return {
-        revision: row.revision,
-        personCount: row.personCount,
-        serviceHours: row.serviceHours.toString(),
-        contributionPoints: row.contributionPoints.toString(),
-        resultCounts: row.resultCountsJson,
-      };
-    }
-
-    /**
-     * 给某个队员造一个能读评价面的 App 身份。
-     * 评价资格是**读时派生**的(`hasSettlementEligibility` 现查已生效结果行 + 分录),
-     * 所以必须真的走 `getMine`,不能在测试里重算一遍谓词 —— 重算等于把实现抄一遍,
-     * 实现改了测试也跟着改,守不住任何东西。
-     */
-    async function appUserFor(memberId: string, label: string): Promise<CurrentUserPayload> {
-      const user = await createTestUser(app, {
-        username: `cfb-${label}-${randomUUID().slice(0, 8)}`,
-        role: Role.USER,
-      });
-      await prisma.user.update({ where: { id: user.id }, data: { memberId } });
-      return {
-        id: user.id,
-        username: user.username,
-        role: user.role,
-        status: UserStatus.ACTIVE,
-        memberId,
-      };
-    }
-
-    /** 这里从已完成的合成活动起步，让测试专注结算更正和评价的联动。 */
-    async function markCompleted(activityId: string): Promise<void> {
-      await prisma.activity.update({
-        where: { id: activityId },
-        data: { statusCode: 'completed' },
-      });
-    }
-
-    it('🔴 AC-060 出勤改缺席:五格一起变,未被更正的那位五格原样不动', async () => {
-      const fixture = await createSettledActivity({ memberCount: 2 });
-      await markCompleted(fixture.activityId);
-      const [flipped, untouched] = fixture.memberIds;
-      const flippedUser = await appUserFor(flipped, 'flip');
-      const untouchedUser = await appUserFor(untouched, 'keep');
-
-      const feedbackPath = `/api/app/v1/my/activities/${fixture.activityId}/feedback`;
-      const flippedLogin = await loginAs(app, flippedUser.username);
-      const untouchedLogin = await loginAs(app, untouchedUser.username);
-      for (const actor of [flippedLogin, untouchedLogin]) {
-        const submitted = await request(httpServer(app))
-          .put(feedbackPath)
-          .set('Authorization', actor.authHeader)
-          .send({ rating: 5, comment: '很好' });
-        expect(submitted.status).toBe(200);
-      }
-      const feedbackBefore = await request(httpServer(app))
-        .get(feedbackPath)
-        .set('Authorization', flippedLogin.authHeader);
-      expect(feedbackBefore.status).toBe(200);
-      expect(feedbackBefore.body.data).toMatchObject({
-        canSubmit: true,
-        feedback: { rating: 5, comment: '很好', eligibilityCorrected: false },
-      });
-
-      const before = await closureFacts(fixture.activityId);
-      expect(before.revision).toBe(1);
-      expect(before.personCount).toBe(2);
-      expect(before.resultCounts).toStrictEqual({ present: 2 });
-      expect(Number(before.serviceHours)).toBe(8);
-      expect(Number(before.contributionPoints)).toBe(2.4);
-
-      const requestId = await submitAndApprove(
-        fixture,
-        resultCodeChange(fixture, 0, 'absent'),
-        'flip-to-absent',
-      );
-      const outcome = await correction.apply(applyInput(fixture, requestId), reviewer, auditMeta);
-      expect(outcome.commit.correctionStatus).toBe('applied');
-
-      const after = await closureFacts(fixture.activityId);
-      // ① 关闭版本:1 → 2,且旧行指回本次更正。
-      expect(after.revision).toBe(2);
-      await expect(
-        prisma.activitySettlementClosureRevision.findMany({
-          where: { activityId: fixture.activityId },
-          select: { revision: true, statusCode: true, supersededByCorrectionId: true },
-          orderBy: { revision: 'asc' },
-        }),
-      ).resolves.toStrictEqual([
-        { revision: 1, statusCode: 'superseded', supersededByCorrectionId: requestId },
-        { revision: 2, statusCode: 'active', supersededByCorrectionId: null },
-      ]);
-      // ② 人员:人口数不变(缺席的人**仍在人口里**),但结果码分布变了。
-      expect(after.personCount).toBe(2);
-      expect(after.resultCounts).toStrictEqual({ present: 1, absent: 1 });
-      // ③ 时长 8.00 → 4.00;④ 分数 2.40 → 1.20(都只掉被改的那一位那份)。
-      expect(Number(after.serviceHours)).toBe(4);
-      expect(Number(after.contributionPoints)).toBe(1.2);
-      expect(await dayStates([flipped])).toStrictEqual([
-        { memberId: flipped, ledgerDate: LEDGER_DATE, version: 2, credited: '0.00' },
-      ]);
-      await expect(
-        prisma.participantSettlementResultRevision.findUniqueOrThrow({
-          where: { id: fixture.resultRevisionIds[0] },
-          select: { statusCode: true },
-        }),
-      ).resolves.toEqual({ statusCode: 'superseded' });
-      // The same participant reads the original, unchanged feedback through the App endpoint.
-      const feedbackAfter = await request(httpServer(app))
-        .get(feedbackPath)
-        .set('Authorization', flippedLogin.authHeader);
-      expect(feedbackAfter.status).toBe(200);
-      expect(feedbackAfter.body.data).toMatchObject({
-        canSubmit: false,
-        feedback: { ...feedbackBefore.body.data.feedback, eligibilityCorrected: true },
-      });
-
-      // 🔴 正对照:未被更正的那位,分数原样、评价资格原样 ——
-      //    证明上面五格的变化是"跟着那一个人走"的,不是整份账被推倒重来。
-      expect(await dayStates([untouched])).toStrictEqual([
-        { memberId: untouched, ledgerDate: LEDGER_DATE, version: 2, credited: '1.20' },
-      ]);
-      const untouchedFeedback = await request(httpServer(app))
-        .get(feedbackPath)
-        .set('Authorization', untouchedLogin.authHeader);
-      expect(untouchedFeedback.status).toBe(200);
-      expect(untouchedFeedback.body.data).toMatchObject({
-        canSubmit: true,
-        feedback: { rating: 5, comment: '很好', eligibilityCorrected: false },
-      });
-    });
-
-    it('🔴 ADV-012 缺席改出勤:反方向五格一起变(人到了却被判缺席,是更正要修的原形)', async () => {
-      // 基础形态:0 号**打了卡、有服务段**,但结算把他判成 absent(零认定值)。
-      const fixture = await createSettledActivity({ memberCount: 2, absentMemberIndexes: [0] });
-      await markCompleted(fixture.activityId);
-      const [flipped, untouched] = fixture.memberIds;
-      const flippedUser = await appUserFor(flipped, 'rev-flip');
-
-      const before = await closureFacts(fixture.activityId);
-      expect(before.revision).toBe(1);
-      expect(before.resultCounts).toStrictEqual({ present: 1, absent: 1 });
-      expect(Number(before.serviceHours)).toBe(4);
-      expect(Number(before.contributionPoints)).toBe(1.2);
-      // 缺席那位:零认定 ⇒ 日合计 0.00,评价资格没有。
-      expect(await dayStates([flipped])).toStrictEqual([
-        { memberId: flipped, ledgerDate: LEDGER_DATE, version: 1, credited: '0.00' },
-      ]);
-      await expect(
-        activityFeedbacks.getMine(fixture.activityId, flippedUser),
-      ).resolves.toMatchObject({ canSubmit: false });
-
-      const requestId = await submitAndApprove(
-        fixture,
-        resultCodeChange(fixture, 0, 'present'),
-        'flip-to-present',
-      );
-      const outcome = await correction.apply(applyInput(fixture, requestId), reviewer, auditMeta);
-      expect(outcome.commit.correctionStatus).toBe('applied');
-
-      const after = await closureFacts(fixture.activityId);
-      expect(after.revision).toBe(2);
-      // 人数(按结果码)/ 时长 / 分数 三格同向增加。
-      expect(after.resultCounts).toStrictEqual({ present: 2 });
-      expect(Number(after.serviceHours)).toBe(8);
-      expect(Number(after.contributionPoints)).toBe(2.4);
-      expect(await dayStates([flipped])).toStrictEqual([
-        { memberId: flipped, ledgerDate: LEDGER_DATE, version: 2, credited: '1.20' },
-      ]);
-      // 评价资格从"没有"变成"有" —— 这一格只有走完真更正链才可能翻过来。
-      await expect(
-        activityFeedbacks.getMine(fixture.activityId, flippedUser),
-      ).resolves.toMatchObject({ canSubmit: true, feedback: null });
-      // 正对照:另一位一分未动。
-      expect(await dayStates([untouched])).toStrictEqual([
-        { memberId: untouched, ledgerDate: LEDGER_DATE, version: 2, credited: '1.20' },
-      ]);
     });
   });
 

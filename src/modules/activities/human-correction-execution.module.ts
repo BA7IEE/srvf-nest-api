@@ -31,6 +31,7 @@ import { ActivityResponsibilityPolicy } from './activity-responsibility-policy';
 import { ActivityTimeCorrectionAccessService } from './activity-time-correction-access.service';
 import { ActivityTimeCorrectionBackgroundService } from './activity-time-correction-background.service';
 import { ActivityTimeCorrectionCommandService } from './activity-time-correction-command.service';
+import { ActivityTimeCorrectionQueryService } from './activity-time-correction-query.service';
 import { ActivityTimeSettlementAccessService } from './activity-time-settlement-access.service';
 import { CorrectionApplicationService } from './correction-application.service';
 import { CorrectionAuditRecorder } from './correction-audit-recorder';
@@ -64,6 +65,7 @@ export interface HumanCorrectionExecution {
   readonly ordinaryRole?: HumanCorrectionTrustedConnection['ordinaryRole'];
   readonly clusterSystemIdentifier: string;
   readonly commands: ActivityTimeCorrectionCommandService;
+  readonly queries: ActivityTimeCorrectionQueryService;
   readonly background: ActivityTimeCorrectionBackgroundService;
   readonly worker: ActivityBatchWorker;
 }
@@ -100,6 +102,7 @@ const scopedServices: readonly Type<object>[] = [
   CorrectionAuditRecorder,
   CorrectionApplicationService,
   ActivityTimeCorrectionCommandService,
+  ActivityTimeCorrectionQueryService,
   ActivityTimeCorrectionBackgroundService,
   LedgerPreparationService,
   LedgerReadyBatchCommitter,
@@ -164,6 +167,7 @@ export function getHumanCorrectionService<T extends object>(
         HUMAN_CORRECTION_CLIENT,
         HUMAN_CORRECTION_TRUSTED_CONNECTION,
         scopedTokens.get(ActivityTimeCorrectionCommandService)!,
+        scopedTokens.get(ActivityTimeCorrectionQueryService)!,
         scopedTokens.get(ActivityTimeCorrectionBackgroundService)!,
         scopedTokens.get(ActivityBatchWorker)!,
       ],
@@ -171,6 +175,7 @@ export function getHumanCorrectionService<T extends object>(
         client: PrismaService | null,
         connection: HumanCorrectionTrustedConnection | null,
         commands: ActivityTimeCorrectionCommandService,
+        queries: ActivityTimeCorrectionQueryService,
         background: ActivityTimeCorrectionBackgroundService,
         worker: ActivityBatchWorker,
       ): HumanCorrectionExecution | null => {
@@ -183,6 +188,7 @@ export function getHumanCorrectionService<T extends object>(
           ordinaryRole: connection.ordinaryRole,
           clusterSystemIdentifier: connection.source.clusterSystemIdentifier,
           commands,
+          queries,
           background,
           worker,
         });

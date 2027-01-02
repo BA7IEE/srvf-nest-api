@@ -68,6 +68,104 @@ export interface HumanCorrectionInstalledConnection {
   };
 }
 type Tx = Prisma.TransactionClient;
+// 仅这一批受审来源具有此入口。旧版仍由各自的完整目录决定，不能混搭。
+const REVIEW_SIGNATURE = 'public.r5_review_completed(text,text,text,text,jsonb)';
+
+// The two frozen catalogs do not list Member, Organization, memberships or
+// the new evidence relation. Check effective rights and the immutable gates
+// in the same transaction. No runtime values are used to derive expected ACLs.
+async function assertReviewBoundary(tx: Tx) {
+  const rows = await tx.$queryRaw<{ safe: boolean }[]>`/* human-correction-trust:review */
+    WITH executor AS (
+      SELECT oid FROM pg_catalog.pg_roles WHERE rolname='r5_review_executor_20270101'
+        AND NOT (rolsuper OR rolcanlogin OR rolinherit OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+    ), client AS (
+      SELECT oid,rolname FROM pg_catalog.pg_roles WHERE rolname IN (
+        'r5_boundary_caller_h7c6','r5_human_queue_login_20261030_q1','r5_untrusted_caller_login_20261030_q1')
+    ), limits(relation, readable) AS (VALUES
+      ('Member', ARRAY['id','status','deletedAt']),
+      ('User', ARRAY['id','memberId','status','deletedAt']),
+      ('Organization', ARRAY['id','status','deletedAt']),
+      ('member_organization_memberships', ARRAY['memberId','organizationId','membershipType','status','deletedAt','startedAt','endedAt']),
+      ('AttendanceCorrectionStep', ARRAY['correctionRequestId','baseSettlementVersionId','activityId','settlementRunId',
+        'baseClosureRevision','requestVersion','previousVersion','previousAction','stageCode','actionCode',
+        'runStatus','actorUserId','actorMemberId','operationHash','note','createdAt'])
+    ), projections AS (
+      SELECT t.oid,t.relowner,t.relname,t.relacl,t.reloptions
+      FROM pg_catalog.pg_class t WHERE t.relnamespace='public'::regnamespace AND t.relkind='v'
+        AND t.relname IN ('r5_review_lookup','r5_review_append')
+    ), relations AS (
+      SELECT t.oid,t.relname,t.relrowsecurity,t.relforcerowsecurity,t.relowner,l.readable
+      FROM pg_catalog.pg_class t LEFT JOIN limits l ON t.relname=l.relation
+      WHERE t.relnamespace='public'::regnamespace AND t.relkind IN ('r','v','m','p','f')
+    )
+    SELECT session_user='r5_human_queue_login_20261030_q1' AND current_user='r5_boundary_caller_h7c6'
+      AND (SELECT count(*) FROM client)=3
+      AND f.proowner='postgres'::regrole AND NOT f.prosecdef
+      AND NOT pg_catalog.has_function_privilege(x.oid,f.oid,'EXECUTE')
+      AND (SELECT count(*) FROM projections WHERE relowner=x.oid)=2
+      AND NOT EXISTS (SELECT 1 FROM projections v WHERE
+        NOT coalesce(v.reloptions @> ARRAY['security_barrier=true'],false)
+        OR (v.relname='r5_review_append' AND NOT coalesce(v.reloptions @> ARRAY['check_option=local'],false))
+        OR coalesce(pg_catalog.cardinality(v.relacl),0)<>1
+        OR NOT EXISTS (SELECT 1 FROM pg_catalog.aclexplode(v.relacl) g
+          WHERE g.grantee='r5_human_queue_login_20261030_q1'::regrole AND g.grantor=x.oid
+            AND NOT g.is_grantable AND g.privilege_type=CASE v.relname
+              WHEN 'r5_review_lookup' THEN 'SELECT' ELSE 'INSERT' END)
+        OR EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=v.oid AND a.attnum>0
+            AND (a.attisdropped OR a.attacl IS NOT NULL))
+        OR EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid=v.oid)
+        OR (SELECT count(*) FROM pg_catalog.pg_rewrite w WHERE w.ev_class=v.oid)<>1)
+      AND NOT EXISTS (SELECT 1 FROM projections v CROSS JOIN client c WHERE
+        pg_catalog.has_any_column_privilege(c.oid,v.oid,'SELECT') IS DISTINCT FROM
+          (v.relname='r5_review_lookup' AND c.rolname='r5_human_queue_login_20261030_q1')
+        OR pg_catalog.has_any_column_privilege(c.oid,v.oid,'INSERT') IS DISTINCT FROM
+          (v.relname='r5_review_append' AND c.rolname='r5_human_queue_login_20261030_q1')
+        OR pg_catalog.has_any_column_privilege(c.oid,v.oid,'UPDATE,REFERENCES')
+        OR pg_catalog.has_table_privilege(c.oid,v.oid,'DELETE,TRUNCATE,TRIGGER'))
+      AND NOT pg_catalog.has_schema_privilege(x.oid,'public','CREATE')
+      AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=x.oid OR roleid=x.oid)
+      AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_shdepend d WHERE d.refclassid='pg_authid'::regclass
+        AND d.refobjid=x.oid AND d.deptype='o' AND NOT (d.classid='pg_class'::regclass
+          AND d.dbid=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database())
+          AND d.objid IN (SELECT oid FROM projections)))
+      AND NOT EXISTS (SELECT 1 FROM client c WHERE
+        pg_catalog.has_function_privilege(c.oid,f.oid,'EXECUTE')
+          IS DISTINCT FROM (c.rolname='r5_human_queue_login_20261030_q1')
+        OR pg_catalog.pg_has_role(c.oid,x.oid,'SET')
+        OR pg_catalog.has_any_column_privilege(c.oid,'public."AttendanceCorrectionStep"','SELECT,INSERT,UPDATE,REFERENCES')
+        OR pg_catalog.has_table_privilege(c.oid,'public."AttendanceCorrectionStep"','DELETE,TRUNCATE,TRIGGER')
+        OR pg_catalog.has_any_column_privilege(c.oid,'public.member_organization_memberships','SELECT,INSERT,UPDATE,REFERENCES')
+        OR pg_catalog.has_any_column_privilege(c.oid,'public."Member"','UPDATE')
+        OR pg_catalog.has_any_column_privilege(c.oid,'public."Organization"','UPDATE')
+        OR pg_catalog.has_any_column_privilege(c.oid,'public."User"','UPDATE'))
+      AND (SELECT count(*) FROM relations WHERE readable IS NOT NULL)=5
+      AND NOT EXISTS (SELECT 1 FROM relations t WHERE
+        pg_catalog.has_table_privilege(x.oid,t.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+        OR (t.readable IS NULL AND pg_catalog.has_any_column_privilege(x.oid,t.oid,'SELECT,INSERT,UPDATE,REFERENCES'))
+        OR (t.readable IS NOT NULL AND (t.relrowsecurity OR t.relforcerowsecurity OR t.relowner=x.oid
+          OR (SELECT count(*) FROM pg_catalog.pg_attribute a WHERE a.attrelid=t.oid
+            AND a.attnum>0 AND NOT a.attisdropped AND a.attname=ANY(t.readable))<>cardinality(t.readable)
+          OR EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=t.oid
+            AND a.attnum>0 AND NOT a.attisdropped AND (
+              pg_catalog.has_column_privilege(x.oid,t.oid,a.attnum,'SELECT') IS DISTINCT FROM (a.attname=ANY(t.readable))
+              OR pg_catalog.has_column_privilege(x.oid,t.oid,a.attnum,'INSERT') IS DISTINCT FROM
+                (t.relname='AttendanceCorrectionStep' AND a.attname=ANY(t.readable))
+              OR pg_catalog.has_column_privilege(x.oid,t.oid,a.attnum,'UPDATE') IS DISTINCT FROM
+                (t.relname IN ('Member','Organization','User') AND a.attname='id')
+              OR pg_catalog.has_column_privilege(x.oid,t.oid,a.attnum,'REFERENCES')
+              OR EXISTS (SELECT 1 FROM pg_catalog.aclexplode(a.attacl) g
+                WHERE g.grantee=x.oid AND g.is_grantable))))))
+      AND (SELECT count(*)=3 AND bool_and(tgenabled='O' AND tgqual IS NULL AND tgnargs=0 AND
+          ((tgname='acs_anchor' AND tgtype=7 AND tgfoid='public.check_correction_step_anchor()'::regprocedure)
+          OR (tgname='acs_immutable' AND tgtype=26 AND tgfoid='public.deny_correction_step_mutation()'::regprocedure)
+          OR (tgname='acs_no_truncate' AND tgtype=34 AND tgfoid='public.deny_correction_step_mutation()'::regprocedure)))
+        FROM pg_catalog.pg_trigger WHERE tgrelid='public."AttendanceCorrectionStep"'::regclass AND NOT tgisinternal)
+      AS safe
+    FROM executor x JOIN pg_catalog.pg_proc f ON f.oid=pg_catalog.to_regprocedure(${REVIEW_SIGNATURE})`;
+  if (rows.length !== 1 || rows[0]?.safe !== true) return fail('LIVE_REVIEW_BOUNDARY');
+}
+
 type Profile = {
   sessionUser: string;
   currentUser: string;
@@ -252,6 +350,7 @@ export function createHumanCorrectionTrustedConnection(
 ): HumanCorrectionTrustedConnection | null {
   if (installed == null) return null;
   const r = frozenInstallation(installed, approvedTargetSha256);
+  const reviewSource = r.source.baseCatalog.functions.some((f) => f.signature === REVIEW_SIGNATURE);
   const profile = async (tx: Tx, current: string) => {
     const rows = await tx.$queryRaw<Profile[]>`/* human-correction-trust:profile */
       SELECT session_user::text AS "sessionUser",current_user::text AS "currentUser",
@@ -379,6 +478,7 @@ export function createHumanCorrectionTrustedConnection(
             actualHash !== r.source.expectedCatalogSha256
           )
             return fail('LIVE_CATALOG');
+          if (reviewSource) await assertReviewBoundary(tx);
           // Body and all metadata were matched BEFORE executing this installed
           // INVOKER guard. Its original checks remain under C on the same tx.
           await tx.$queryRaw`/* human-correction-trust:preflight */ SELECT public.r5_correction_boundary_preflight()::text AS validated`;

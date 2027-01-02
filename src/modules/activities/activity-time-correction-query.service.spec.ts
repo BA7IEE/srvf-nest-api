@@ -5,6 +5,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import type { PrismaService } from '../../database/prisma.service';
 import type { ActivityTimeCorrectionAccessService } from './activity-time-correction-access.service';
 import { ActivityTimeCorrectionQueryService } from './activity-time-correction-query.service';
+import { reviewFingerprint } from './correction-steps';
 
 const actor: CurrentUserPayload = {
   id: 'actor-one',
@@ -22,6 +23,7 @@ function fixture() {
     attendanceSettlementVersion: { findFirst: jest.fn() },
     participantServiceSegmentRevision: { findMany: jest.fn(), count: jest.fn() },
     participantTimeAllocationRevision: { findMany: jest.fn() },
+    attendanceCorrectionStep: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn() },
     correctionApplication: { findFirst: jest.fn() },
     activityParticipationIdentity: { findFirst: jest.fn() },
     attendanceCorrectionRequest: {
@@ -233,6 +235,7 @@ describe('D7-2 Human fact-correction query boundary', () => {
       version: 2,
       baseSettlementVersionId: 'base-one',
       statusCode: 'returned',
+      activity: { statusCode: 'published' },
       submittedAt: at,
       reviewedAt: at,
       submittedByUserId: actor.id,
@@ -299,6 +302,7 @@ describe('D7-2 Human fact-correction query boundary', () => {
       version: 2,
       baseSettlementVersionId: 'base-one',
       statusCode: 'approved',
+      activity: { statusCode: 'published' },
       submittedAt: at,
       reviewedAt: null,
       submittedByUserId: actor.id,
@@ -353,6 +357,143 @@ describe('D7-2 Human fact-correction query boundary', () => {
 });
 
 describe('time correction action for this viewer', () => {
+  it.each(['调离', '换绑'] as const)(
+    '读取完结更正证明期间%s，仍有摘要权也不能带出原文或办理入口',
+    async (change) => {
+      const f = fixture();
+      f.tx.attendanceCorrectionRequest.findFirst.mockResolvedValue({
+        id: 'request',
+        activityId: 'activity',
+        version: 3,
+        baseSettlementVersionId: 'base',
+        activity: { statusCode: 'completed' },
+        statusCode: 'applied',
+        submittedByUserId: 'other',
+        submittedAt: at,
+        reviewedAt: at,
+        reviewNote: '核准',
+        reason: '原始说明',
+        requestedChangeJson: { schemaVersion: 3 },
+        requestTypeCode: 'time',
+        attachmentIds: ['evidence'],
+        applications: [
+          {
+            timeSourceProof: {
+              id: 'proof',
+              sourceSetHash: 'a'.repeat(64),
+              expectedSegmentCount: 1,
+            },
+          },
+        ],
+      });
+      f.access.authorizeRead.mockResolvedValue(actor);
+      f.access.authorizeReview.mockResolvedValue(actor);
+      f.tx.$queryRaw.mockImplementationOnce(() => {
+        if (change === '调离')
+          f.access.authorizeReview.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+        else f.access.authorizeRead.mockResolvedValue({ ...actor, memberId: 'replacement-member' });
+        return Promise.resolve([{ source: { participationIdentityId: 'identity' } }]);
+      });
+      const result = await f.service.detail(
+        'activity',
+        'request',
+        { page: 1, pageSize: 10 },
+        actor,
+      );
+      expect(f.tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(f.access.authorizeReview).toHaveBeenLastCalledWith(f.tx, actor, 'activity', 'base');
+      expect(result).toMatchObject({
+        statusCode: 'applied',
+        viewerAction: null,
+        sourcePage: null,
+        requestedChangeJson: null,
+        reason: null,
+        reviewNote: null,
+        attachmentIds: null,
+      });
+    },
+  );
+
+  it('只向当前阶段的审核员提示办理，换绑或失权后不再显示动作和受限内容', async () => {
+    const f = fixture();
+    const source = {
+      activityId: 'activity',
+      settlementRunId: 'run',
+      baseSettlementVersionId: 'base',
+      baseClosureRevision: 1,
+    };
+    const submit = {
+      ...source,
+      correctionRequestId: 'request',
+      actorUserId: 'author',
+      actorMemberId: 'original',
+      requestVersion: 0,
+      previousVersion: null,
+      previousAction: null,
+      stageCode: 'submit',
+      actionCode: 'submit',
+      note: null,
+      operationHash: 'input',
+    };
+    const first = {
+      ...source,
+      correctionRequestId: 'request',
+      actorUserId: 'first',
+      actorMemberId: 'first-member',
+      requestVersion: 1,
+      previousVersion: 0,
+      previousAction: 'submit',
+      stageCode: 'first',
+      actionCode: 'approve',
+      note: '一审意见',
+      operationHash: reviewFingerprint('first', 'activity', 'request', 0, 'approve', '一审意见'),
+    };
+    f.tx.attendanceCorrectionRequest.findFirst.mockResolvedValue({
+      ...source,
+      id: 'request',
+      version: 1,
+      requestHash: 'input',
+      activity: { statusCode: 'completed' },
+      statusCode: 'pending',
+      submittedAt: at,
+      reviewedAt: at,
+      submittedByUserId: 'author',
+      reviewedByUserId: 'first',
+      reviewNote: first.note,
+      applications: [],
+      reason: '需要核实',
+      requestTypeCode: 'time',
+      requestedChangeJson: { schemaVersion: 3 },
+      attachmentIds: [],
+      resubmittedSuccessor: null,
+    });
+    f.tx.attendanceCorrectionStep.findMany.mockResolvedValue([submit, first]);
+    f.access.authorizeRead.mockResolvedValue(actor);
+    f.access.authorizeReview.mockResolvedValue(actor);
+    const detail = () => f.service.detail('activity', 'request', { page: 1, pageSize: 20 }, actor);
+    const next = await detail();
+    expect(next).toMatchObject({ statusCode: 'pending', viewerAction: 'review', reviewNote: null });
+    expect(next).not.toHaveProperty('reviewedByUserId');
+    expect(f.access.authorizeReview).toHaveBeenLastCalledWith(
+      f.tx,
+      actor,
+      'activity',
+      'base',
+      'final',
+    );
+    f.access.authorizeRead.mockResolvedValue({ ...actor, memberId: first.actorMemberId });
+    await expect(detail()).resolves.toMatchObject({ viewerAction: null });
+    f.access.authorizeRead.mockResolvedValue({ ...actor, id: 'author', memberId: 'rebound' });
+    f.access.authorizeReview.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+    await expect(detail()).resolves.toMatchObject({
+      viewerAction: null,
+      requestedChangeJson: null,
+      reason: null,
+      reviewNote: null,
+    });
+    expect(f.access.authorizeSubmission).not.toHaveBeenCalled();
+  });
+
   it.each([
     [true, true],
     [true, false],
@@ -369,6 +510,7 @@ describe('time correction action for this viewer', () => {
         version: 1,
         activityId: 'activity',
         statusCode: 'pending',
+        activity: { statusCode: 'published' },
         submittedByUserId: 'other',
         submittedAt: at,
         reviewedAt: null,
@@ -429,6 +571,7 @@ describe('time correction action for this viewer', () => {
       version: 3,
       baseSettlementVersionId: 'base-one',
       statusCode: stage,
+      activity: { statusCode: 'published' },
       submittedAt: at,
       reviewedAt: null,
       requestTypeCode: 'time',
@@ -475,6 +618,23 @@ describe('time correction action for this viewer', () => {
     expect(answer).not.toHaveProperty('preparedByUserId');
     expect(f.access.authorizeRead).toHaveBeenCalledTimes(2);
     if (who === 'summary') expect(answer.requestedChangeJson).toBeNull();
+    if (action !== null) {
+      f.tx.attendanceCorrectionRequest.findFirst.mockResolvedValue({
+        ...request,
+        activity: { statusCode: 'completed' },
+      });
+      const completed = await f.service.detail(
+        'activity-one',
+        'request-one',
+        { page: 1, pageSize: 20 },
+        actor,
+      );
+      // 缺少当时队员凭据的旧单可追溯，不能替它补认审核或发起人身份。
+      expect(completed).toEqual({
+        ...answer,
+        viewerAction: null,
+      });
+    }
     if (stage === 'returned' && who === 'author') {
       f.tx.attendanceCorrectionRequest.findFirst.mockResolvedValue({
         ...request,

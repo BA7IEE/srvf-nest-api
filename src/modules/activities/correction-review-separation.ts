@@ -9,7 +9,7 @@
 // 结算版本的提交人是这场活动账目的"作者",最了解哪里算错了 —— 于是很容易出现
 // 「他自己提的更正、自己批」这种"反正他最清楚"的口子。§7.5 明确说**不给这个豁免**。
 //
-// ⇒ 本模块只实现**一条**判据(操作人 ≠ 申请提交人),并由 e2e 用
+// 账号隔离的基本判据是操作人 ≠ 申请提交人。原 e2e 用
 //   **「原结算提交人提更正、再由他自己审」**这个具体场景 red-first 钉住它 ——
 //   那正是后半句点名的形态。
 // ❌ **不**顺手加"审核人 ≠ 原结算版本提交人":合同没有这一条。多加一条看似更安全,
@@ -53,4 +53,13 @@ export function evaluateCorrectionReviewSeparation(
 ): CorrectionReviewSeparationViolation | null {
   if (facts.submittedByUserId === actorUserId) return 'self_correction_review';
   return null;
+}
+
+/**
+ * 单次审核仅适用于完结前。活动完结后必须逐级审核。
+ * 旧申请的单个审核人、版本号和原结算的一审均不能证明本次更正已过一审。
+ * 写入用同一事务锁住的活动状态，详情也不能提示用户走单审路径。
+ */
+export function requiresTwoCorrectionReviews(activityStatusCode: string): boolean {
+  return activityStatusCode === 'completed';
 }

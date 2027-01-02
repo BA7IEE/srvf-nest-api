@@ -74,15 +74,21 @@ export class AppManagedActivityTimeCorrectionController {
   ) {}
 
   @Post()
-  @RequiresPermission('activity.time-settlement.prepare', 'activity.settlement-submit.record', {
-    admission: 'app-member',
-    require: 'all',
-    engine: 'authz-scoped',
-    scopes: ['responsibility', 'org-scope'],
-  })
+  @RequiresPermission(
+    'activity.time-settlement.prepare',
+    'activity.settlement-submit.record',
+    'activity.settlement-first-review.record',
+    'activity.settlement-final-review.record',
+    {
+      admission: 'app-member',
+      require: 'any',
+      engine: 'authz-scoped',
+      scopes: ['responsibility', 'org-scope'],
+    },
+  )
   @ApiOperation({
     summary:
-      '提交冻结事实更正；v3 另在服务层要求 activity.time-allocation.recognize [rbac: activity.time-settlement.prepare]',
+      '提交事实更正。负责人须同时具备准备和提交权限，完结后也可由有效指定审核员发起。V3 另需 activity.time-allocation.recognize [rbac: activity.time-settlement.prepare]',
   })
   @ApiWrappedCreatedResponse(AppActivityTimeCorrectionSubmitResultDto)
   @ApiBizErrorResponse(...WRITE_ERRORS)
@@ -156,14 +162,19 @@ export class AppManagedActivityTimeCorrectionController {
 
   @Post(':requestId/review')
   @HttpCode(200)
-  @RequiresPermission('activity.settlement-final-review.record', {
-    admission: 'app-member',
-    require: 'all',
-    engine: 'authz-scoped',
-    scopes: ['org-scope'],
-  })
+  @RequiresPermission(
+    'activity.settlement-first-review.record',
+    'activity.settlement-final-review.record',
+    {
+      admission: 'app-member',
+      require: 'any',
+      engine: 'authz-scoped',
+      scopes: ['org-scope'],
+    },
+  )
   @ApiOperation({
-    summary: '审核事实更正；提交人不得自审 [rbac: activity.settlement-final-review.record]',
+    summary:
+      '审核事实更正。完结后依次核实指定一审、终审，申请人与两审须为三名队员。其余仍需终审资格 [rbac: activity.settlement-first-review.record]',
   })
   @ApiWrappedOkResponse(AppActivityTimeCorrectionReviewResultDto)
   @ApiBizErrorResponse(...WRITE_ERRORS)
@@ -183,15 +194,21 @@ export class AppManagedActivityTimeCorrectionController {
   }
 
   @Post(':requestId/resubmit')
-  @RequiresPermission('activity.time-settlement.prepare', 'activity.settlement-submit.record', {
-    admission: 'app-member',
-    require: 'all',
-    engine: 'authz-scoped',
-    scopes: ['responsibility', 'org-scope'],
-  })
+  @RequiresPermission(
+    'activity.time-settlement.prepare',
+    'activity.settlement-submit.record',
+    'activity.settlement-first-review.record',
+    'activity.settlement-final-review.record',
+    {
+      admission: 'app-member',
+      require: 'any',
+      engine: 'authz-scoped',
+      scopes: ['responsibility', 'org-scope'],
+    },
+  )
   @ApiOperation({
     summary:
-      '将 returned 申请前向作废并创建新申请；另需 activity.settlement-submit.record；v3 另在服务层要求 activity.time-allocation.recognize [rbac: activity.time-settlement.prepare]',
+      '原发起人重提退回的更正，保留旧单并重新审核。负责人仍需准备和提交双权，完结后指定审核员核原资格。V3 另需 activity.time-allocation.recognize [rbac: activity.time-settlement.prepare]',
   })
   @ApiWrappedCreatedResponse(AppActivityTimeCorrectionResubmitResultDto)
   @ApiBizErrorResponse(...WRITE_ERRORS)
