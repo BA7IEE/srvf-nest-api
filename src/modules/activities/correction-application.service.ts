@@ -2255,7 +2255,11 @@ export class CorrectionApplicationService {
       if (changes.schemaVersion === 2 && !points) throw invalid();
       changesPoints ||= points;
     }
-    for (const [id, value] of corrected) hours?.set(id, value);
+    // V3 可省略 results。此时仍沿用原人员结果，不能把正时长挂在缺席等零结果上。
+    for (const [id, value] of corrected) {
+      if (value !== 0 && prior.get(id)?.resultCode !== 'present') throw invalid();
+      hours?.set(id, value);
+    }
     return changesPoints;
   }
 

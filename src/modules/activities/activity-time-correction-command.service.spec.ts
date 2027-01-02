@@ -1,5 +1,6 @@
 import { Role, UserStatus } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { BizCode } from '../../common/exceptions/biz-code.constant';
 import type { PrismaService } from '../../database/prisma.service';
 import type { CorrectionApplicationService } from './correction-application.service';
 import { ActivityTimeCorrectionCommandService } from './activity-time-correction-command.service';
@@ -84,6 +85,36 @@ function fixture(budget?: { bulkCommit: boolean; bulkPrepare: boolean }) {
 }
 
 describe('D7-2 Human fact-correction command boundary', () => {
+  it('真人提交和重提都拒绝结构合法但没有来源的 V1 时间更正', async () => {
+    const { service, corrections } = fixture();
+    const dto = {
+      ...submitDto,
+      requestedChangeJson: {
+        schemaVersion: 1,
+        results: [],
+        segments: [
+          {
+            participationIdentityId: 'identity-1',
+            segmentKey: 'segment-1',
+            checkInAt: '2026-03-01T19:00:00+08:00',
+            checkOutAt: '2026-03-02T02:00:00+08:00',
+            resultCode: 'valid',
+            serviceHours: '7.00',
+          },
+        ],
+      },
+    };
+    expect(parseCorrectionChangeSet(dto.requestedChangeJson).schemaVersion).toBe(1);
+    await expect(service.submit('activity', dto, actor, meta)).rejects.toMatchObject({
+      biz: BizCode.CORRECTION_CHANGE_SET_INVALID,
+    });
+    await expect(service.resubmit('activity', 'request', dto, actor, meta)).rejects.toMatchObject({
+      biz: BizCode.CORRECTION_CHANGE_SET_INVALID,
+    });
+    expect(corrections.submit).not.toHaveBeenCalled();
+    expect(corrections.resubmit).not.toHaveBeenCalled();
+  });
+
   it('derives the prepare candidate from server configuration and immutable source, never client flags', async () => {
     const f = fixture({ bulkCommit: false, bulkPrepare: true });
     f.prisma.attendanceCorrectionRequest.findFirst.mockResolvedValue({

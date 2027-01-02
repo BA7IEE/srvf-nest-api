@@ -38,6 +38,7 @@ import {
   checkGrant,
   createReviewFixture,
   decrease,
+  decreaseFromSeven,
   expectPreflightRefusal,
   finalApproval,
   finalPermission,
@@ -5639,6 +5640,62 @@ describe('D7 完结后更正的两审与差额入账', () => {
       { actorUserId: f.finalReviewer.id, createdAt: expect.any(Date) },
     ]);
     await verifyPosting(f, a, prepared);
+
+    // 过账只撤销旧关账。沿用同一有队员身份的负责人，经关账本身的权限和版本检查。
+    const revisions = () =>
+      f.db.activitySettlementClosureRevision.findMany({
+        where: { activityId: a.activityId },
+        orderBy: { revision: 'asc' },
+        select: {
+          revision: true,
+          statusCode: true,
+          supersededByCorrectionId: true,
+          settlementVersionId: true,
+          postingBatchId: true,
+        },
+      });
+    const old = {
+      revision: 1,
+      statusCode: 'superseded',
+      supersededByCorrectionId: a.requestId,
+      settlementVersionId: a.baseSettlementVersionId,
+    };
+    expect(await revisions()).toMatchObject([old]);
+    const reclose = (expectedSettlementVersionId: string, operationKey: string) =>
+      request(httpServer(f.app))
+        .post(a.base + '/settlement/close')
+        .set('Authorization', f.creator.auth)
+        .send({
+          expectedSettlementVersionId,
+          expectedPostingBatchId: prepared.postingBatchId,
+          operationKey,
+        });
+    expectBizError(
+      await reclose(a.baseSettlementVersionId, f.key('stale')),
+      BizCode.ACTIVITY_CLOSURE_EXPECTED_SETTLEMENT_VERSION_MISMATCH,
+    );
+    expect(await revisions()).toMatchObject([old]);
+    const key = f.key('reclose');
+    for (const replayed of [false, true]) {
+      const response = await reclose(prepared.settlementVersionId, key).expect(200);
+      expect(response.body.data).toMatchObject({
+        outcome: 'closed',
+        revision: 2,
+        settlementVersionId: prepared.settlementVersionId,
+        postingBatchId: prepared.postingBatchId,
+        replayed,
+      });
+    }
+    expect(await revisions()).toMatchObject([
+      old,
+      {
+        revision: 2,
+        statusCode: 'active',
+        supersededByCorrectionId: null,
+        settlementVersionId: prepared.settlementVersionId,
+        postingBatchId: prepared.postingBatchId,
+      },
+    ]);
   });
 
   it('部门外负责人可发起，同一丙越级被拒、一审后获准，原键重放只补两小时', async () => {
@@ -5676,11 +5733,14 @@ describe('D7 完结后更正的两审与差额入账', () => {
     await verifyPosting(f, a, prepared);
   });
 
-  it('到场改为 23 点只扣两小时，跨过计分门槛仍保留核定分，调离后不再返回成功回执', async () => {
-    const a = await applyForCorrection(f, decrease);
+  it.each([
+    { label: '7→5 到场改为 21 点只扣两小时，保留核定分', expected: decreaseFromSeven },
+    { label: '到场改为 23 点只扣两小时，跨过计分门槛仍保留核定分', expected: decrease },
+  ])('$label，调离后不再返回成功回执', async ({ expected }) => {
+    const a = await applyForCorrection(f, expected);
     await finalApproval(f, a, await firstReview(f, a));
     const { prepared, commit } = await prepareCommit(f, a);
-    await commit().expect(200);
+    await commit().expect(200); // 丢弃首次回执，以准备时的同一批次和操作键重试。
     const once = await official(f, a.activityId);
     expect((await commit().expect(200)).body.data).toMatchObject({
       requestId: a.requestId,

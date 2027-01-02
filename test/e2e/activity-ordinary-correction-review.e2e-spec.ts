@@ -167,6 +167,79 @@ describe('完结后只更正到场时间（单场、V3 来源、原核定分）'
     await a.unchanged();
   });
 
+  it('退回后只接受原来源和实际到离，拒绝超限、手填时长和替换来源时保留原单', async () => {
+    const a = await applyForCorrection(f);
+    const { activityId, participationIdentityId, requestedChangeJson: v3 } = a;
+    const returned = await a
+      .post('review', f.reviewer.auth, {
+        actionCode: 'return',
+        expectedRequestVersion: a.requestVersion,
+        note: '请核实签到依据',
+      })
+      .expect(200);
+    expect(returned.body.data).toMatchObject({ statusCode: 'returned' });
+    const snapshot = async () => ({
+      requests: await f.db.attendanceCorrectionRequest.findMany({
+        where: { activityId },
+        orderBy: { id: 'asc' },
+      }),
+      steps: await f.db.attendanceCorrectionStep.findMany({
+        where: { activityId },
+        orderBy: [{ correctionRequestId: 'asc' }, { requestVersion: 'asc' }],
+      }),
+      run: await f.db.attendanceSettlementRun.findMany({ where: { activityId } }),
+      closures: await f.db.activitySettlementClosureRevision.findMany({
+        where: { activityId },
+        orderBy: { revision: 'asc' },
+      }),
+      days: await f.db.memberContributionDayState.findMany({
+        where: { memberId: { in: [a.memberId, f.creator.memberId] } },
+        orderBy: { id: 'asc' },
+      }),
+    });
+    const before = await snapshot();
+    const resubmit = (requestedChangeJson: object) =>
+      a.post('resubmit', f.creator.auth, {
+        participationIdentityId,
+        requestTypeCode: 'time',
+        reason: a.expected.reason,
+        operationKey: f.key('resubmit'),
+        requestedChangeJson,
+      });
+    const [segment] = v3.segments;
+    const [allocation] = v3.allocations;
+    // 超限时到离、小时与分类秒数三者相符，不能由“不一致”的拒绝代证上限。
+    const tooEarly = new Date(Date.parse(segment.checkOutAt) - 25 * 3600_000).toISOString();
+    for (const invalid of [
+      { schemaVersion: 1, results: [], segments: v3.segments },
+      { ...v3, allocations: [{ ...allocation, baseAllocationRevisionId: 'unrelated-allocation' }] },
+      { ...v3, segments: [{ ...segment, serviceHours: '8.00' }] },
+      { ...v3, segments: [{ ...segment, serviceHours: '4.00' }] },
+      {
+        ...v3,
+        segments: [{ ...segment, checkInAt: tooEarly, serviceHours: '25.00' }],
+        timeCorrection: {
+          ...v3.timeCorrection,
+          items: v3.timeCorrection.items.map((item) =>
+            item.rootEntryId === a.target.id ? { ...item, recognizedSeconds: 90000 } : item,
+          ),
+        },
+      },
+    ]) {
+      expectBizError(await resubmit(invalid), BizCode.CORRECTION_CHANGE_SET_INVALID);
+      expect(await snapshot()).toEqual(before);
+      await a.unchanged();
+    }
+    const next = await resubmit(v3).expect(201);
+    expect(next.body.data).toMatchObject({
+      outcome: 'resubmitted',
+      statusCode: 'pending',
+      replayed: false,
+    });
+    expect(next.body.data.requestId).not.toBe(a.requestId);
+    await a.unchanged();
+  });
+
   it('普通库的未绑定预检拒绝准备，保留两审意见、原账和通知', async () => {
     await expectPreflightRefusal(f, 'unbound');
     // 普通空库既没有执行身份，也没有可信登录的 EXECUTE。即使初始化连接

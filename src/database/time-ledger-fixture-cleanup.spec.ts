@@ -15,14 +15,36 @@ jest.mock('node:fs', () => ({
   readSync: jest.fn(),
 }));
 
+// 仅替换本套单测中需要读容器、磁盘的两处输入。实例选择、URL、库名范围和连接身份仍走实际检查。
+jest.mock('../../test/setup/test-postgres', () => ({
+  ...jest.requireActual<typeof import('../../test/setup/test-postgres')>(
+    '../../test/setup/test-postgres',
+  ),
+  verifyTestPostgres: (target: string) => {
+    if (target !== 'a'.repeat(64)) throw new Error('unexpected fixture target');
+    return '32781';
+  },
+  instanceReceipt: () => ({ cluster: '7000000000000000000' }),
+}));
+
 const table = 'CorrectionWritePhase';
 const trigger = 'r5_phase_no_truncate';
 const stepGuard = { table: 'AttendanceCorrectionStep', trigger: 'acs_no_truncate' };
 
 // Transport model only: real fixture guards and orchestration, without a database.
-function transactionDouble(enabled: string | null = 'O', guard = { table, trigger }) {
+function transactionDouble(
+  enabled: string | null = 'O',
+  guard = { table, trigger },
+  databaseFacts: readonly unknown[] = [{ db: deriveTestDbName(), srv: null }],
+) {
   const client = {
-    $queryRawUnsafe: jest.fn().mockResolvedValue([{ db: deriveTestDbName(), srv: null }]),
+    $queryRawUnsafe: jest.fn((sql: string) => {
+      if (sql === 'SELECT system_identifier::text AS cluster FROM pg_catalog.pg_control_system()')
+        return Promise.resolve([{ cluster: '7000000000000000000' }]);
+      if (sql === 'SELECT current_database() AS db, host(inet_server_addr()) AS srv')
+        return Promise.resolve(databaseFacts);
+      throw new Error('unexpected fixture identity query');
+    }),
     $queryRaw: jest.fn((_sql: TemplateStringsArray, ...values: unknown[]) => {
       if (values[0] === guard.trigger && values[1] === guard.table)
         return Promise.resolve([{ enabled }]);
@@ -37,11 +59,15 @@ function transactionDouble(enabled: string | null = 'O', guard = { table, trigge
 
 describe('phase trigger in controlled test fixture cleanup (no database)', () => {
   beforeEach(() => {
+    const name = deriveTestDbName();
     jest.replaceProperty(process, 'env', {
-      ...process.env,
-      DATABASE_URL: `postgresql://fixture@localhost/${deriveTestDbName()}`,
+      NODE_ENV: 'test',
+      JEST_WORKER_ID: process.env.JEST_WORKER_ID,
+      SRVF_TEST_PG_ID: 'a'.repeat(64),
+      SRVF_TEST_RUN_SCOPE: name,
+      DOCKER_HOST: 'unix:///var/run/docker.sock',
+      DATABASE_URL: `postgresql://postgres:synthetic@127.0.0.1:32781/${name}`,
     });
-    delete process.env.SRVF_R5_CI_AUTHENTICATED;
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -139,10 +165,12 @@ describe('phase trigger in controlled test fixture cleanup (no database)', () =>
     { name: 'business connection', facts: [{ db: 'business', srv: null }] },
     { name: 'public server', facts: [{ db: deriveTestDbName(), srv: '203.0.113.1' }] },
   ])('rejects $name before changing a trigger', async ({ facts }) => {
-    const { client, tx } = transactionDouble();
-    client.$queryRawUnsafe.mockResolvedValue(facts);
+    const { client, tx } = transactionDouble('O', { table, trigger }, facts);
     const cleanup = jest.fn();
     await expect(withTimeLedgerFixtureCleanup(tx, cleanup)).rejects.toThrow();
+    expect(client.$queryRawUnsafe).toHaveBeenCalledWith(
+      'SELECT current_database() AS db, host(inet_server_addr()) AS srv',
+    );
     expect(cleanup).not.toHaveBeenCalled();
     expect(client.$queryRaw).not.toHaveBeenCalled();
     expect(client.$executeRawUnsafe).not.toHaveBeenCalled();
@@ -220,11 +248,38 @@ describe('phase trigger in controlled test fixture cleanup (no database)', () =>
     );
   });
 
-  it('rejects a non-test connection before handling correction steps', async () => {
+  it('rejects a missing local instance before inspecting correction steps', async () => {
+    delete process.env.SRVF_TEST_PG_ID;
     const { tx, client } = transactionDouble('O', stepGuard);
-    client.$queryRawUnsafe.mockResolvedValue([{ db: 'business', srv: null }]);
+    const cleanup = jest.fn();
+    await expect(withTimeLedgerFixtureCleanup(tx, cleanup)).rejects.toThrow(
+      '缺少完整 SRVF_TEST_PG_ID',
+    );
+    expect(client.$queryRawUnsafe).not.toHaveBeenCalled();
+    expect(client.$queryRaw).not.toHaveBeenCalled();
+    expect(client.$executeRawUnsafe).not.toHaveBeenCalled();
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it('rejects a different cluster before handling correction steps', async () => {
+    const { tx, client } = transactionDouble('O', stepGuard);
+    client.$queryRawUnsafe.mockResolvedValueOnce([{ cluster: '7000000000000000001' }]);
+    const cleanup = jest.fn();
+    await expect(withTimeLedgerFixtureCleanup(tx, cleanup)).rejects.toThrow(
+      '连接不属于已核实的专库实例',
+    );
+    expect(client.$queryRaw).not.toHaveBeenCalled();
+    expect(client.$executeRawUnsafe).not.toHaveBeenCalled();
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-test connection before handling correction steps', async () => {
+    const { tx, client } = transactionDouble('O', stepGuard, [{ db: 'business', srv: null }]);
     const cleanup = jest.fn();
     await expect(withTimeLedgerFixtureCleanup(tx, cleanup)).rejects.toThrow();
+    expect(client.$queryRawUnsafe).toHaveBeenCalledWith(
+      'SELECT current_database() AS db, host(inet_server_addr()) AS srv',
+    );
     expect(cleanup).not.toHaveBeenCalled();
     expect(client.$queryRaw).not.toHaveBeenCalled();
     expect(client.$executeRawUnsafe).not.toHaveBeenCalled();

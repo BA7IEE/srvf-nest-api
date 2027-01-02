@@ -59,6 +59,7 @@ const start = new Date('2026-03-01T19:00:00+08:00');
 const original = new Date('2026-03-01T21:00:00+08:00');
 const end = new Date('2026-03-02T02:00:00+08:00');
 const increase = {
+  originalCheckIn: original,
   checkIn: start,
   reason: '复核现场登记，本人实际于当晚 19:00 到场，次日 02:00 离场',
   seconds: 25200,
@@ -66,10 +67,19 @@ const increase = {
   delta: 7200,
 };
 export const decrease = {
+  originalCheckIn: original,
   checkIn: new Date('2026-03-01T23:00:00+08:00'),
   reason: '复核现场登记，本人实际于当晚 23:00 到场，次日 02:00 离场',
   seconds: 10800,
   hours: '3.00',
+  delta: -7200,
+};
+export const decreaseFromSeven = {
+  originalCheckIn: start,
+  checkIn: original,
+  reason: '复核现场登记，本人实际于当晚 21:00 到场，次日 02:00 离场',
+  seconds: 18000,
+  hours: '5.00',
   delta: -7200,
 };
 // 合成库单独指定审核部门。原 APD 第二归属及任职保留作调离对照。
@@ -503,7 +513,7 @@ async function postOriginal(f: ReviewFixture, activityId: string, memberId: stri
 
 // 单场两人，沿用合成身份和封场夹具。只走有时段来源的 V3，贡献制度保持 legacy。
 // 甲是负责人兼同场对照人。目标队员单独建号，不能拿给甲的入账提醒充当本人通知。
-async function closedSession(f: ReviewFixture) {
+async function closedSession(f: ReviewFixture, originalCheckIn: Date) {
   const { db, app, creator, reviewer, finalReviewer } = f;
   const member = await db.member.create({
     data: {
@@ -530,7 +540,7 @@ async function closedSession(f: ReviewFixture) {
   const { activityId, sessionId, positionId } = await historicalSession(f);
   for (const { memberId, operatorUserId, checkInAt, hash } of [
     { memberId: creator.memberId, operatorUserId: creator.id, checkInAt: start, hash: 'b' },
-    { memberId: member.id, operatorUserId: account.id, checkInAt: original, hash: 'c' },
+    { memberId: member.id, operatorUserId: account.id, checkInAt: originalCheckIn, hash: 'c' },
   ]) {
     const registration = await db.activityRegistration.create({
       data: { activityId, memberId, statusCode: 'pass' },
@@ -664,9 +674,11 @@ export async function official(f: ReviewFixture, activityId: string) {
 }
 
 export async function applyForCorrection(f: ReviewFixture, expected = increase) {
-  const { checkIn, reason } = expected;
+  const { originalCheckIn, checkIn, reason } = expected;
+  const originalSeconds = (end.getTime() - originalCheckIn.getTime()) / 1000;
+  expect(originalSeconds + expected.delta).toBe(expected.seconds);
   const { activityId, segment, memberId, posted, batchId, baseSettlementVersionId } =
-    await closedSession(f);
+    await closedSession(f, originalCheckIn);
   const { participationIdentityId } = segment;
   const server = httpServer(humanCorrectionTestApp(f));
   const base = D13_APP + '/' + activityId;
@@ -684,7 +696,7 @@ export async function applyForCorrection(f: ReviewFixture, expected = increase) 
     (r) => r.participationIdentityId === participationIdentityId && r.categoryCode === volunteer,
   );
   if (!target) throw new Error('缺少目标队员的志愿服务根分录');
-  expect(target.recognizedSeconds).toBe(18000);
+  expect(target.recognizedSeconds).toBe(originalSeconds);
   expect(
     roots.find(
       (r) => r.participationIdentityId !== participationIdentityId && r.categoryCode === volunteer,
@@ -698,7 +710,7 @@ export async function applyForCorrection(f: ReviewFixture, expected = increase) 
   const [{ segmentKey, checkOutAt, allocation }] = items;
   expect(items[0]).toMatchObject({
     baseSettlementVersionId,
-    checkInAt: original.toISOString(),
+    checkInAt: originalCheckIn.toISOString(),
     checkOutAt: end.toISOString(),
     allocation: {
       activityId,
@@ -715,14 +727,14 @@ export async function applyForCorrection(f: ReviewFixture, expected = increase) 
   expect(before.punches).toHaveLength(4);
   expect(before.results).toHaveLength(2);
   expect(before.seconds.size).toBe(2);
-  expect(before.seconds.get(participationIdentityId)).toBe(18000);
+  expect(before.seconds.get(participationIdentityId)).toBe(originalSeconds);
   for (const result of before.results) {
     if (result.participationIdentityId !== participationIdentityId)
       expect(before.seconds.get(result.participationIdentityId)).toBe(25200);
   }
   const prior = before.results.find((r) => r.participationIdentityId === participationIdentityId);
   if (!prior) throw new Error('目标队员未入账');
-  expect(prior.recognizedServiceHours.toFixed(2)).toBe('5.00');
+  expect(prior.recognizedServiceHours.toFixed(2)).toBe((originalSeconds / 3600).toFixed(2));
   expect(prior.recognizedContributionPoints.toFixed(2)).toBe('2.00');
 
   // V3 要求回传十进制时长、全组根分录和原分摊。只改签到，数值从到离推导，省略改分。
@@ -831,6 +843,7 @@ export async function applyForCorrection(f: ReviewFixture, expected = increase) 
   await unchanged();
   return {
     expected,
+    requestedChangeJson,
     activityId,
     memberId,
     participationIdentityId,
@@ -942,8 +955,12 @@ export async function verifyPosting(
   const old = await f.db.participantServiceSegmentRevision.findUniqueOrThrow({
     where: { id: a.segment.id },
   });
-  expect(old).toMatchObject({ statusCode: 'superseded', checkInAt: original, checkOutAt: end });
-  expect(old.serviceHours?.toFixed(2)).toBe('5.00');
+  expect(old).toMatchObject({
+    statusCode: 'superseded',
+    checkInAt: expected.originalCheckIn,
+    checkOutAt: end,
+  });
+  expect(old.serviceHours?.toFixed(2)).toBe((a.target.recognizedSeconds / 3600).toFixed(2));
   expect(old.sourceCheckInEventId).toBe(a.segment.sourceCheckInEventId);
   expect(old.sourceCloseEventId).toBe(a.segment.sourceCloseEventId);
   expect(after.segments).toHaveLength(2);
@@ -1009,6 +1026,7 @@ export async function verifyPosting(
       statusCode: 'superseded',
     });
     const current = after.results.find((r) => r.participationIdentityId === id);
+    expect(current?.resultCode).toBe(initial.resultCode);
     expect(current?.recognizedContributionPoints).toEqual(initial.recognizedContributionPoints);
     if (id === participationIdentityId)
       expect(current?.recognizedServiceHours.toFixed(2)).toBe(expected.hours);

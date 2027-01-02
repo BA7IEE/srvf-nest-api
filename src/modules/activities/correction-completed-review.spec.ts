@@ -1,4 +1,4 @@
-import { type Prisma, Role, UserStatus } from '@prisma/client';
+import { Prisma, Role, UserStatus } from '@prisma/client';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { CreateAttendanceCorrectionRequestInput } from '../attendances/attendance-correction-write.service';
@@ -148,6 +148,12 @@ function fixture(legacy = false) {
         {
           id: 'result',
           participationIdentityId: 'person',
+          resultCode: 'present',
+          recognizedServiceHours: new Prisma.Decimal(5),
+          recognizedContributionPoints: new Prisma.Decimal(2),
+          adjustmentReason: null,
+          lateFlag: false,
+          earlyLeaveFlag: false,
           identity: { memberId: 'member', sessionId: 'session' },
         },
       ]),
@@ -283,6 +289,30 @@ const selfError = { biz: BizCode.CORRECTION_REVIEW_SELF_FORBIDDEN };
 const applyError = { biz: BizCode.CORRECTION_APPLY_STATUS_INVALID };
 
 describe('完结后的更正逐级留证', () => {
+  it('完结后时间申请须由真人提交，超管没有队员身份也不能发起', async () => {
+    const f = fixture();
+    const input = {
+      activityId: 'activity',
+      participationIdentityId: 'person',
+      requestTypeCode: 'time' as const,
+      requestedChangeJson: f.request.requestedChangeJson,
+      operationKey: 'submit',
+      requestHash: 'hash',
+      reason: '核对实际签到',
+    };
+    await expect(f.service.submit(input, actor, meta)).rejects.toMatchObject({
+      biz: BizCode.RBAC_FORBIDDEN,
+    });
+    await expect(
+      f.service.submit(input, { ...actor, role: Role.SUPER_ADMIN, memberId: null }, meta, human),
+    ).rejects.toMatchObject({ biz: BizCode.FORBIDDEN });
+    expect(f.access.authorizeSubmission).not.toHaveBeenCalled();
+    expect(f.writes.createRequest).not.toHaveBeenCalled();
+    expect(f.steps).toHaveLength(1);
+    expect(f.ledger.commitBatchWithin).not.toHaveBeenCalled();
+    expect(f.outbox.enqueueMany).not.toHaveBeenCalled();
+  });
+
   it('一审仍待审，终审后保留两次意见，分别按原版本重放不再写入', async () => {
     const f = fixture();
     await expect(f.review()).resolves.toMatchObject({ statusCode: 'pending', replayed: false });
@@ -408,6 +438,63 @@ describe('完结后的更正逐级留证', () => {
     expect(f.writes.createRequest).toHaveBeenCalledTimes(1);
     expect(f.audit.logResubmit).toHaveBeenCalledTimes(1);
     expect(f.ledger.commitBatchWithin).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: '省略人员结果不得把正时长记在仍判缺席的队员名下', base: 'absent', results: [] },
+    { label: '不得随到离修改原核定贡献值', base: 'present', results: ['1.20'] },
+  ])('V3 退回重提 $label', async ({ base, results }) => {
+    const f = fixture();
+    await f.review('return', 0, actor, '请复核出勤依据');
+    const before = structuredClone({ request: f.request, steps: f.steps });
+    if (base === 'absent')
+      f.tx.participantSettlementResultRevision.findMany.mockResolvedValue([
+        {
+          id: 'result',
+          participationIdentityId: 'person',
+          resultCode: 'absent',
+          recognizedServiceHours: new Prisma.Decimal(0),
+          recognizedContributionPoints: new Prisma.Decimal(0),
+          adjustmentReason: null,
+          lateFlag: false,
+          earlyLeaveFlag: false,
+          identity: { memberId: 'member', sessionId: 'session' },
+        },
+      ]);
+    await expect(
+      f.service.resubmit(
+        {
+          activityId: 'activity',
+          resubmittedFromRequestId: 'request',
+          participationIdentityId: 'person',
+          requestedChangeJson: {
+            ...f.request.requestedChangeJson,
+            results: results.map((recognizedContributionPoints) => ({
+              participationIdentityId: 'person',
+              resultCode: 'present',
+              recognizedServiceHours: '7.00',
+              recognizedContributionPoints,
+              adjustmentReason: null,
+              lateFlag: false,
+              earlyLeaveFlag: false,
+            })),
+          },
+          requestTypeCode: 'time',
+          operationKey: 'resubmit',
+          requestHash: 'server-derived',
+          reason: '核对实际到离',
+        },
+        { ...actor, id: 'author', memberId: 'original-member' },
+        meta,
+        human,
+      ),
+    ).rejects.toMatchObject({ biz: BizCode.CORRECTION_CHANGE_SET_INVALID });
+    expect({ request: f.request, steps: f.steps }).toEqual(before);
+    expect(f.writes.voidRequest).not.toHaveBeenCalled();
+    expect(f.writes.createRequest).not.toHaveBeenCalled();
+    expect(f.audit.logResubmit).not.toHaveBeenCalled();
+    expect(f.ledger.commitBatchWithin).not.toHaveBeenCalled();
+    expect(f.outbox.enqueueMany).not.toHaveBeenCalled();
   });
 
   it('步骤写入失败原样抛出，外层事务不能收到成功回执或成功审计', async () => {

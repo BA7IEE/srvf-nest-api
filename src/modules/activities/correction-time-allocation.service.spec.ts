@@ -8,6 +8,7 @@ import {
   createActivityTimePolicySelectionDocument,
 } from './activity-time-policy-selection';
 import type { CorrectionChangeSet } from './correction-change-set';
+import { TIME_SETTLEMENT_CATEGORIES } from './activity-time-settlement-policy';
 import { CorrectionTimeAllocationService } from './correction-time-allocation.service';
 
 const activityId = 'activity-one';
@@ -236,6 +237,77 @@ function fixture() {
     bindingStatementPayloads: () => bindingStatementPayloads,
   };
 }
+
+describe('完结后 V3 到离来源', () => {
+  // 模拟已生效的两人来源。运行实际的分摊、逐项取整与邻人净额检查。
+  const fourHours = new Date(baseStart.getTime() + 4 * 3_600_000);
+  const people = new Map([
+    ['identity-a', 'member-identity-a'],
+    ['identity-b', 'member-identity-b'],
+  ]);
+  const check = (
+    overrides: Partial<CorrectionChangeSet['segments'][number]> = {},
+    neighborDelta = 0,
+  ) => {
+    const f = fixture();
+    const change = {
+      ...f.changeSet,
+      segments: [
+        {
+          ...f.changeSet.segments[0],
+          checkInAt: baseStart,
+          checkOutAt: fourHours,
+          resultCode: 'valid',
+          serviceHours: 4,
+          ...overrides,
+        },
+      ],
+    };
+    const entries = [...people.keys()].flatMap((participationIdentityId) =>
+      TIME_SETTLEMENT_CATEGORIES.flatMap((categoryCode) => {
+        const seconds = categoryCode === 'volunteer_service' ? 3600 : 0;
+        return [
+          {
+            participationIdentityId,
+            categoryCode,
+            entryTypeCode: 'reversal',
+            secondsDelta: -seconds,
+          },
+          {
+            participationIdentityId,
+            categoryCode,
+            entryTypeCode: 'credit',
+            secondsDelta:
+              participationIdentityId === 'identity-a'
+                ? change.segments[0].serviceHours * seconds
+                : seconds + neighborDelta,
+          },
+        ];
+      }),
+    );
+    return f.service.completedHours(
+      f.tx as unknown as Prisma.TransactionClient,
+      activityId,
+      change,
+      people,
+      entries,
+    );
+  };
+  it('有来源、签到签退相隔四小时，只重算目标队员', async () => {
+    await expect(check()).resolves.toEqual(new Map([['identity-a', 4]]));
+  });
+  it.each([
+    { label: '两小时填四小时', edit: { checkOutAt: correctedAt } },
+    { label: '原时段没有改变', edit: { checkOutAt: baseEnd, serviceHours: 1 } },
+    { label: '作废有效时段', edit: { resultCode: 'voided', serviceHours: 0 } },
+    { label: '零长时段', edit: { checkOutAt: baseStart, serviceHours: 0 } },
+    { label: '邻人分类账不平', edit: {}, delta: 1 },
+  ])('拒绝$label', async ({ edit, delta }) => {
+    await expect(check(edit, delta)).rejects.toEqual(
+      new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID),
+    );
+  });
+});
 
 async function prepare(f: ReturnType<typeof fixture>) {
   return await f.service.prepare(f.tx as unknown as Prisma.TransactionClient, {
