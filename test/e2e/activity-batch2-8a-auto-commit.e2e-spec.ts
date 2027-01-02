@@ -27,6 +27,7 @@ import { expectBizError } from '../helpers/biz-code.assert';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
+import { designateReviewDepartment, grantReview } from './ordinary-settlement-review.setup';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
 const SESSION_START = new Date('2020-03-01T01:00:00.000Z');
@@ -58,6 +59,7 @@ describe('第 2 批第 ⑧a 刀 —— generate dispatch → worker auto commit 
   let notificationContext: INestApplicationContext;
   let storageContext: INestApplicationContext;
   let prisma: PrismaService;
+  let reviewDepartmentId: string;
   let drafts: SettlementDraftDispatchService;
   let notificationActivityWorker: ActivityBatchWorker;
   let storageActivityWorker: ActivityBatchWorker;
@@ -118,6 +120,7 @@ describe('第 2 批第 ⑧a 刀 —— generate dispatch → worker auto commit 
     storageContext = await NestFactory.createApplicationContext(StorageConsistencyWorkerModule, {
       logger: false,
     });
+    reviewDepartmentId = await designateReviewDepartment(app);
     notificationActivityWorker = notificationContext
       .select(ActivityBatchWorkerModule)
       .get(ActivityBatchWorker, { strict: true });
@@ -397,6 +400,8 @@ describe('第 2 批第 ⑧a 刀 —— generate dispatch → worker auto commit 
       workflowRevision: submitted.workflowRevision,
       contentHash: submitted.contentHash,
     };
+    await grantReview(app, reviewDepartmentId, fixture.activityId, firstReviewer.id, 'first');
+    await grantReview(app, reviewDepartmentId, fixture.activityId, finalReviewer.id, 'final');
     const firstResponse = await request(httpServer(app))
       .post(`/api/admin/v1/attendance-settlements/${submitted.settlementVersionId}/first-approve`)
       .set('Authorization', firstReviewer.authHeader)

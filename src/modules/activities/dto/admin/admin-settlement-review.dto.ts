@@ -70,34 +70,12 @@ export class AdminSettlementApproveCommandDto {
   @MinLength(1)
   @MaxLength(500)
   note?: string;
-}
 
-export class AdminSettlementContributionChangeDto {
-  @ApiProperty({ minLength: 8, maxLength: 64, description: '本版本对应的场次参与身份' })
-  @IsString()
-  @MinLength(8)
-  @MaxLength(64)
-  participationIdentityId!: string;
-
-  @ApiProperty({ minimum: 0, maximum: 999.99, description: '一审认定贡献值，最多两位小数' })
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  @Max(999.99)
-  recognizedContributionPoints!: number;
-
-  @ApiProperty({ minLength: 1, maxLength: 500, description: '本人的一审调整理由' })
-  @IsString()
-  @Matches(/\S/u)
-  @MaxLength(500)
-  reason!: string;
-}
-
-export class AdminSettlementFirstApproveCommandDto extends AdminSettlementApproveCommandDto {
   @ApiPropertyOptional({
     type: () => [AdminSettlementContributionChangeDto],
     minItems: 1,
     maxItems: 2000,
-    description: '仅需提交有变化的到场人员。原送审版保留，调整后另生成待终审版。',
+    description: '一审或普通考勤终审通过时，可逐人调整到场贡献值。省略沿用原值，调整后另建版本。',
   })
   @OmittableOnly()
   @IsArray()
@@ -107,6 +85,29 @@ export class AdminSettlementFirstApproveCommandDto extends AdminSettlementApprov
   @Type(() => AdminSettlementContributionChangeDto)
   contributionChanges?: AdminSettlementContributionChangeDto[];
 }
+
+export class AdminSettlementContributionChangeDto {
+  @ApiProperty({ minLength: 8, maxLength: 64, description: '本版本对应的场次参与身份' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  participationIdentityId!: string;
+
+  @ApiProperty({ minimum: 0, maximum: 999.99, description: '核定贡献值，最多两位小数，允许零分' })
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(999.99)
+  recognizedContributionPoints!: number;
+
+  @ApiProperty({ minLength: 1, maxLength: 500, description: '本人的贡献值调整理由' })
+  @IsString()
+  @Matches(/\S/u)
+  @MaxLength(500)
+  reason!: string;
+}
+
+// 保留一审原有的契约名称，退回仍使用独立 DTO。
+export class AdminSettlementFirstApproveCommandDto extends AdminSettlementApproveCommandDto {}
 
 export class AdminSettlementReturnCommandDto {
   @ApiProperty({ minLength: 1, maxLength: 128, description: '调用方生成的审核幂等键' })

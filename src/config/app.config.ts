@@ -302,10 +302,18 @@ export interface RefreshThrottleConfig {
 }
 
 export interface AttendanceConfig {
+  // 仅普通考勤及完结后更正的审核使用。未指定时拒绝办理，不影响送审和读取。
+  reviewOrganizationId?: string | null;
   // App GPS 自助签到 geofence 半径（米）；默认 500，范围 50-10000。
   checkInRadiusMeters: number;
   // 已完结活动评价窗口（从 closure.closedAt 起算的天数）；默认 30，范围 1-365。
   feedbackWindowDays: number;
+}
+
+function parseAttendanceReviewOrganizationId(id: string | undefined): string | null {
+  // 沿用 IdParamDto 的主键长度。禁止把含空白的错误配置修剪成另一个有效值。
+  if (!id || id.length < 8 || id.length > 64 || /\s/u.test(id)) return null;
+  return id;
 }
 
 // D-INSURANCE v3 PR3 single cutover gate. This one switch owns the App CAS
@@ -890,6 +898,9 @@ export default registerAs('app', (): AppConfig => {
   };
 
   const attendance: AttendanceConfig = {
+    reviewOrganizationId: parseAttendanceReviewOrganizationId(
+      process.env.ATTENDANCE_REVIEW_ORGANIZATION_ID,
+    ),
     checkInRadiusMeters: parsePositiveInt(
       process.env.ATTENDANCE_CHECKIN_RADIUS_METERS,
       500,

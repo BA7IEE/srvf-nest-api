@@ -113,6 +113,19 @@ describe.each(['production', 'smoke'] as const)('B7 %s registered config factory
     process.env = previousEnv;
   });
 
+  it.each([undefined, '', 'short', ' review-dept', 'review dept', 'a'.repeat(65)])(
+    'keeps an absent or invalid review department unavailable without blocking startup %j',
+    (id) => {
+      if (id !== undefined) process.env.ATTENDANCE_REVIEW_ORGANIZATION_ID = id;
+      expect(appConfig().attendance.reviewOrganizationId).toBeNull();
+    },
+  );
+
+  it('uses only the configured review organization ID verbatim', () => {
+    process.env.ATTENDANCE_REVIEW_ORGANIZATION_ID = 'review-dept-1';
+    expect(appConfig().attendance.reviewOrganizationId).toBe('review-dept-1');
+  });
+
   it.each(['true', 'false'])(
     'ignores retired reviewer and time tolerance options (%s)',
     (legacy) => {

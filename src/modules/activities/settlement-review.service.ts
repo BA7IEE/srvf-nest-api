@@ -18,6 +18,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
+import { lockAttendanceReviewerIdentityInTx } from './attendance-review-eligibility';
 import { SettlementNotificationProducer } from './settlement-notification-producer';
 import { freezeResponsibility } from './activity-recipient-freeze';
 import { ParticipationTimeLedgerAccessService } from './participation-time-ledger-access.service';
@@ -82,6 +83,7 @@ import {
 // ❌ 不 update / 不软删 `SettlementReviewAction`(append-only,表上本就没有 updatedAt)。
 
 type PrismaTx = Prisma.TransactionClient;
+type ReauthorizeReview = (tx: PrismaTx, ordinary: boolean) => Promise<CurrentUserPayload>;
 
 export type SettlementReviewActionCode = 'approve' | 'return';
 
@@ -209,7 +211,7 @@ export class SettlementReviewService {
     input: SettlementReviewInput,
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
-    reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
+    reauthorizeInTx?: ReauthorizeReview,
   ): Promise<SettlementReviewResult> {
     // 活动 v1.1 单一 cutover gate(合同 §16.2):闸未开时本实例仍按旧口径结算,
     // 新结算真相链禁止落库 —— 否则就是合同点名禁止的「新打卡＋旧结算」混合态。
@@ -227,7 +229,7 @@ export class SettlementReviewService {
     input: SettlementReviewInput,
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
-    reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
+    reauthorizeInTx?: ReauthorizeReview,
   ): Promise<SettlementReviewResult> {
     // 活动 v1.1 单一 cutover gate(合同 §16.2):闸未开时本实例仍按旧口径结算,
     // 新结算真相链禁止落库 —— 否则就是合同点名禁止的「新打卡＋旧结算」混合态。
@@ -530,13 +532,10 @@ export class SettlementReviewService {
     input: SettlementReviewInput,
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
-    reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
+    reauthorizeInTx?: ReauthorizeReview,
   ): Promise<SettlementReviewResult> {
     const { activityId, actionCode, operationKey, requestHash } = input;
-    if (
-      input.contributionChanges !== undefined &&
-      (stageCode !== 'first' || actionCode !== 'approve')
-    )
+    if (input.contributionChanges !== undefined && actionCode !== 'approve')
       throw new BizException(BizCode.SETTLEMENT_REVIEW_ACTION_INVALID);
 
     // §5.11「只允许 approve 或 return」的**运行期兜底**。类型联合是编译期闸,
@@ -560,11 +559,24 @@ export class SettlementReviewService {
         //    这里要先拿到版本 id 才能判"是不是同一条决定",所以版本行必须先锁上 ——
         //    锁序不变(版本本来就是第三把)。
         let version = await this.lockSubmittedVersion(tx, run);
-        if (version.ordinaryKeyScope) await lockWithdrawalKey(tx, operationKey);
-        // HTTP authorization observed before a lock wait is stale. Reuse its exact
-        // action/resource policy in this transaction before replay or business writes.
-        let actor = reauthorizeInTx ? await reauthorizeInTx(tx) : currentUser;
+        // 改分换版和原链接重放均沿用锁定版本的业务类别，不从请求推断。
+        const ordinary = version.ordinaryKeyScope === true;
+        if (ordinary) {
+          await lockWithdrawalKey(tx, operationKey);
+          if (reauthorizeInTx) await lockAttendanceReviewerIdentityInTx(tx, currentUser);
+        }
+        const reauthorize = async () => {
+          const live = reauthorizeInTx ? await reauthorizeInTx(tx, ordinary) : currentUser;
+          if (ordinary && live.memberId !== currentUser.memberId)
+            throw new BizException(BizCode.RBAC_FORBIDDEN);
+          return live;
+        };
+        let actor = await reauthorize();
         if (version.ordinaryKeyScope) await denyWithdrawalKey(tx, operationKey, true);
+        // 仅普通考勤终审可改分。分类时长和 E4 继续拒绝，省略时走原通过路径。
+        const finalAdjustment = stageCode === 'final' && input.contributionChanges !== undefined;
+        if (finalAdjustment && !version.ordinaryKeyScope)
+          throw new BizException(BizCode.BAD_REQUEST);
 
         // §6.11 路径 `:settlementVersionId` 的 HTTP 锚点。此处已经持有 Activity → Run
         // → Version 三把既有锁；锁外“看过 v1”不能替代对当前指针实际锁到版本的复核。
@@ -572,9 +584,43 @@ export class SettlementReviewService {
         const switched =
           input.expectedSettlementVersionId !== undefined &&
           version.id !== input.expectedSettlementVersionId;
+        // 终审改分后，一审决定仍在紧邻的上一版。只回读同一轮、同一人的原决定。
+        // switched 始终为真，原操作号和请求摘要不匹配时不能继续办理新动作。
+        if (
+          switched &&
+          stageCode === 'first' &&
+          actionCode === 'approve' &&
+          version.ordinaryKeyScope &&
+          version.statusCode === 'approved' &&
+          version.priorVersionId
+        ) {
+          const first = await tx.attendanceSettlementVersion.findFirst({
+            where: {
+              id: version.priorVersionId,
+              settlementRunId: run.id,
+              version: version.version - 1,
+              statusCode: 'voided',
+              createdByUserId: version.createdByUserId,
+              evidenceSealId: version.evidenceSealId,
+              reviewActions: {
+                some: { stageCode: 'first', actionCode: 'approve', actorUserId: actor.id },
+              },
+              derivedVersions: {
+                some: {
+                  id: version.id,
+                  operationKey: null,
+                  correctionApplied: { none: {} },
+                  reviewActions: { some: { stageCode: 'final', actionCode: 'approve' } },
+                },
+              },
+            },
+          });
+          if (first) version = first;
+        }
         // Only an exact replay can cross the old URL → new reviewed version boundary.
         if (
           switched &&
+          version.id !== input.expectedSettlementVersionId &&
           (!input.contributionChanges ||
             version.priorVersionId !== input.expectedSettlementVersionId)
         ) {
@@ -614,7 +660,10 @@ export class SettlementReviewService {
           };
           await this.audit.log({
             ...result,
-            firstReviewerUserId: await readSettlementFirstReviewerUserId(tx, version.id),
+            firstReviewerUserId: await readSettlementFirstReviewerUserId(
+              tx,
+              finalAdjustment && version.priorVersionId ? version.priorVersionId : version.id,
+            ),
             contentHash: version.contentHash,
             operationKey,
             requestHash,
@@ -639,7 +688,13 @@ export class SettlementReviewService {
         }
 
         // ⑧ 🔴 三方分离 —— **锁后复判**,事实全部取自本事务内、行锁之后的重读。
-        const firstReviewerUserId = await readSettlementFirstReviewerUserId(tx, version.id);
+        const firstReviewerUserId = await readSettlementFirstReviewerUserId(
+          tx,
+          version.id,
+          finalAdjustment,
+        );
+        if (finalAdjustment && !firstReviewerUserId)
+          throw new BizException(BizCode.SETTLEMENT_REVIEW_RUN_STATUS_INVALID);
         const violation = evaluateSettlementReviewSeparation(
           stageCode,
           {
@@ -708,12 +763,12 @@ export class SettlementReviewService {
             requestHash,
             contributions: this.contributions,
             times: this.times,
-            reauthorize: async () => (reauthorizeInTx ? reauthorizeInTx(tx) : actor),
+            reauthorize,
           });
           version = revised.target;
           revision = revised.audit;
         }
-        if (reauthorizeInTx) actor = await reauthorizeInTx(tx);
+        if (reauthorizeInTx) actor = await reauthorize();
         const actedAt = new Date();
 
         // ⑩ 状态推进 + 批次准备。
@@ -790,7 +845,9 @@ export class SettlementReviewService {
         // 版本行:只写审核结论相关的三列。**append-only 的是 ReviewAction,不是 Version**
         // ——版本的 `statusCode / returnFromStage / returnReason` 本就是 §3.19 给版本行
         // 定义的审核结论列(第三刀提交时写 `submitted`,本刀写审核结果)。
-        if (!versionUpdatedAtFirstReviewBarrier && !revision) {
+        // 核分产生的版本初始为 submitted。一审保持原状，终审须把新版本置为
+        // approved，保证决定、当前指针和待入账批次都锚定同一版。
+        if (!versionUpdatedAtFirstReviewBarrier && (!revision || finalAdjustment)) {
           await tx.attendanceSettlementVersion.update({
             where: { id: version.id },
             data: {
