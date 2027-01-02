@@ -117,6 +117,20 @@ function fixture(legacy = false) {
     { memberId: 'member', ledgerDate: '2026-03-01', credited: '1.20', version: 1 },
     { memberId: 'member', ledgerDate: '2026-03-02', credited: '0.80', version: 1 },
   ];
+  const segment = {
+    allocationId: 'old-allocation',
+    segmentId: 'old-segment',
+    participationIdentityId: 'person',
+    segmentKey: 'segment',
+    lateFlag: false,
+    earlyLeaveFlag: false,
+    checkInAt: new Date('2026-03-01T13:00:00Z'),
+    checkOutAt: new Date('2026-03-01T18:00:00Z'),
+    startAt: new Date('2026-03-01T13:00:00Z'),
+    endAt: new Date('2026-03-01T18:00:00Z'),
+    lateGraceMinutes: 15 as number | null,
+    earlyLeaveThresholdMinutes: 15 as number | null,
+  };
   const tx = {
     participantServiceSegmentRevision: {
       findMany: jest.fn().mockResolvedValue([
@@ -133,6 +147,7 @@ function fixture(legacy = false) {
     member: { findFirst: jest.fn().mockResolvedValue({ id: 'original-member', status: 'ACTIVE' }) },
     $queryRaw: jest.fn((parts: TemplateStringsArray | Prisma.Sql) => {
       const sql = 'sql' in parts ? parts.sql : parts.join('?');
+      if (sql.includes('FROM "ParticipantTimeAllocationRevision" a')) return [segment];
       if (sql.includes('SELECT title FROM "Activity"')) {
         expect(sql).toContain('FOR UPDATE');
         return [activity];
@@ -311,6 +326,7 @@ function fixture(legacy = false) {
     ledger,
     outbox,
     source,
+    segment,
     steps,
     trail,
   };
@@ -322,6 +338,75 @@ const selfError = { biz: BizCode.CORRECTION_REVIEW_SELF_FORBIDDEN };
 const applyError = { biz: BizCode.CORRECTION_APPLY_STATUS_INVALID };
 
 describe('完结后的更正逐级留证', () => {
+  it.each([
+    { label: '原段迟到', source: { lateFlag: true } },
+    { label: '原段早退', source: { earlyLeaveFlag: true } },
+    { label: '内移签到超过宽限', at: '2026-03-01T13:16:00.000Z' },
+    { label: '内移离场超过阈值', out: '2026-03-01T17:44:00.000Z' },
+    { label: '缺少宽限依据', at: '2026-03-01T13:01:00.000Z', source: { lateGraceMinutes: null } },
+    {
+      label: '阈值越界',
+      out: '2026-03-01T17:59:00.000Z',
+      source: { earlyLeaveThresholdMinutes: 61 },
+    },
+    {
+      label: '多场次无法证明签到安全',
+      at: '2026-03-01T13:01:00.000Z',
+      source: { startAt: new Date('2026-03-01T08:00:00Z') },
+    },
+  ])('未生效的更正不得批准 $label', async ({ source, at, out }) => {
+    const f = fixture();
+    Object.assign(f.segment, source);
+    const [edit] = f.request.requestedChangeJson.segments;
+    edit.checkInAt = at ?? edit.checkInAt;
+    edit.checkOutAt = out ?? edit.checkOutAt;
+    edit.serviceHours = (
+      (Date.parse(edit.checkOutAt) - Date.parse(edit.checkInAt)) /
+      3600000
+    ).toFixed(2);
+    const before = structuredClone({ request: f.request, steps: f.steps });
+    await expect(f.review()).rejects.toMatchObject({ biz: BizCode.CORRECTION_CHANGE_SET_INVALID });
+    expect({ request: f.request, steps: f.steps }).toEqual(before);
+    expect(f.writes.reviewRequest).not.toHaveBeenCalled();
+    expect(f.audit.logReview).not.toHaveBeenCalled();
+    expect(f.ledger.commitBatchWithin).not.toHaveBeenCalled();
+    expect(f.outbox.enqueueMany).not.toHaveBeenCalled();
+  });
+
+  it('签到和签退恰在冻结的宽限边界，或仅向外延长且无原标记，均可一审', async () => {
+    const f = fixture();
+    const [edit] = f.request.requestedChangeJson.segments;
+    edit.checkInAt = '2026-03-01T13:15:00.000Z';
+    edit.checkOutAt = '2026-03-01T17:45:00.000Z';
+    edit.serviceHours = '4.50';
+    await expect(f.review()).resolves.toMatchObject({ statusCode: 'pending' });
+    const outward = fixture();
+    outward.segment.lateGraceMinutes = null;
+    outward.segment.earlyLeaveThresholdMinutes = null;
+    await expect(outward.review()).resolves.toMatchObject({ statusCode: 'pending' });
+  });
+
+  it('旧单即使已有两审和待入账批次，原段有标记仍不能生效', async () => {
+    const f = fixture();
+    await f.review();
+    await f.review('approve', 1, finalReviewer);
+    Object.assign(f.request, { statusCode: 'applying', version: 3 });
+    expect(approvedTrail(f.request, await f.trail())).toBe(true);
+    f.segment.earlyLeaveFlag = true;
+    const before = structuredClone({
+      request: f.request,
+      steps: f.steps,
+      application: f.application,
+    });
+    await expect(f.service.commit(apply, actor, meta, human)).rejects.toMatchObject({
+      biz: BizCode.CORRECTION_CHANGE_SET_INVALID,
+    });
+    expect({ request: f.request, steps: f.steps, application: f.application }).toEqual(before);
+    expect(f.ledger.commitBatchWithin).not.toHaveBeenCalled();
+    expect(f.audit.logCommit).not.toHaveBeenCalled();
+    expect(f.outbox.enqueueMany).not.toHaveBeenCalled();
+  });
+
   it('完结后时间申请须由真人提交，超管没有队员身份也不能发起', async () => {
     const f = fixture();
     const input = {

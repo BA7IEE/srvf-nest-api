@@ -36,6 +36,7 @@ import type { AppActivityTimeCorrectionPrepareResultDto } from '../../src/module
 import {
   applyForCorrection,
   checkGrant,
+  correctionSubmission,
   createReviewFixture,
   decrease,
   decreaseFromSeven,
@@ -44,8 +45,10 @@ import {
   finalPermission,
   firstPermission,
   firstReview,
+  newlyLate,
   observePrepare,
   official,
+  originallyLate,
   prepareCommit,
   reviewDepartmentId,
   transferPrimary,
@@ -5593,6 +5596,39 @@ describe('D7 完结后更正的两审与差额入账', () => {
     ).rejects.toMatchObject({ code: 'P2010', meta: { code: '23514' } });
   });
 
+  it.each([
+    { label: '19 点开场原 21 点到场已迟到，改为 19 点', expected: originallyLate, late: true },
+    { label: '21 点开场原 21 点到场，改为 23 点会迟到', expected: newlyLate, late: false },
+  ])('$label，拒绝申请并保留原账与关账', async ({ expected, late }) => {
+    const { activityId, submit, prior, segment, before, memberId } = await correctionSubmission(
+      f,
+      expected,
+    );
+    expect(segment).toMatchObject({ lateFlag: late, earlyLeaveFlag: false });
+    expect(prior).toMatchObject({ lateFlag: late, earlyLeaveFlag: false });
+    const where = { activityId };
+    const state = async () => ({
+      requests: await f.db.attendanceCorrectionRequest.count({ where }),
+      steps: await f.db.attendanceCorrectionStep.count({ where }),
+      run: await f.db.attendanceSettlementRun.findUniqueOrThrow({ where }),
+      closures: await f.db.activitySettlementClosureRevision.findMany({ where }),
+      days: await f.db.memberContributionDayState.findMany({
+        where: { memberId: { in: [memberId, f.creator.memberId] } },
+        orderBy: { id: 'asc' },
+      }),
+    });
+    const closed = await state();
+    expect(closed).toMatchObject({
+      requests: 0,
+      steps: 0,
+      run: { statusCode: 'closed' },
+      closures: [{ revision: 1, statusCode: 'active' }],
+    });
+    expectBizError(await submit(), BizCode.CORRECTION_CHANGE_SET_INVALID);
+    expect(await state()).toEqual(closed);
+    expect(await official(f, activityId)).toEqual(before);
+  });
+
   it('乙一审、丙终审处理成功只净补 2 小时，丢失回执后按原键再办', async () => {
     const a = await applyForCorrection(f);
     const version = await firstReview(f, a);
@@ -5699,6 +5735,7 @@ describe('D7 完结后更正的两审与差额入账', () => {
     const key = f.key('reclose');
     for (const replayed of [false, true]) {
       const response = await reclose(prepared.settlementVersionId, key).expect(200);
+      expect(response.body.data.gaps).toEqual([]);
       expect(response.body.data).toMatchObject({
         outcome: 'closed',
         revision: 2,

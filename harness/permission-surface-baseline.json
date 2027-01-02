@@ -168,14 +168,14 @@
       "description": "sha256:69191e46ed60e3a6a3e57a98b51b5fe5bdd517911019fc166fa1777db8787fc8"
     },
     "activity.settlement-final-review.record": {
-      "endpoints": 9,
-      "surface": "sha256:e438d63397f1ad8ce60de5d9a6d5af5bf0ff954125e6d8428cdc73b96993138a",
-      "description": "sha256:a3cbee5fcb540f9bc281877cb1d6525087edb6bf2b410fd5da7938850abea265"
+      "endpoints": 11,
+      "surface": "sha256:be4f6056ae6adee67951b9e0eee7252e344d733cdb6d70b7ff3321d16ae5e392",
+      "description": "sha256:1ea6f52fcac9c16aef30b17f057d2dbd14dda77d354f694ab9adc40062da8f8e"
     },
     "activity.settlement-first-review.record": {
-      "endpoints": 2,
-      "surface": "sha256:459657613cc9717d332e8e71ae81730362811e1f4311e15bd8f676638579ac93",
-      "description": "sha256:3183cebbc115b840552fdb0f97d6588059704ba7035d4f7f5ce669a5832749a8"
+      "endpoints": 5,
+      "surface": "sha256:66b36b5e1ef0d729e3412d8998f193aa7e7b053631609c704c30b9aa42e4781d",
+      "description": "sha256:f7af1d6dd4241b78df06520bed614e543e8699373ac15b930da50f646fcc7df1"
     },
     "activity.settlement-generate.record": {
       "endpoints": 4,

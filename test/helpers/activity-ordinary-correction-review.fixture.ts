@@ -57,9 +57,12 @@ import {
 
 const start = new Date('2026-03-01T19:00:00+08:00');
 const original = new Date('2026-03-01T21:00:00+08:00');
+const later = new Date('2026-03-01T23:00:00+08:00');
 const end = new Date('2026-03-02T02:00:00+08:00');
 const increase = {
+  plannedStart: original,
   originalCheckIn: original,
+  originalPoints: '2.00',
   checkIn: start,
   reason: '复核现场登记，本人实际于当晚 19:00 到场，次日 02:00 离场',
   seconds: 25200,
@@ -67,21 +70,28 @@ const increase = {
   delta: 7200,
 };
 export const decrease = {
+  plannedStart: later,
   originalCheckIn: original,
-  checkIn: new Date('2026-03-01T23:00:00+08:00'),
+  originalPoints: '2.00',
+  checkIn: later,
   reason: '复核现场登记，本人实际于当晚 23:00 到场，次日 02:00 离场',
   seconds: 10800,
   hours: '3.00',
   delta: -7200,
 };
 export const decreaseFromSeven = {
+  plannedStart: original,
   originalCheckIn: start,
+  // 原账按北京日计算，19 点到午夜为 5 小时得 2 分，次日 2 小时得 1 分。
+  originalPoints: '3.00',
   checkIn: original,
   reason: '复核现场登记，本人实际于当晚 21:00 到场，次日 02:00 离场',
   seconds: 18000,
   hours: '5.00',
   delta: -7200,
 };
+export const originallyLate = { ...increase, plannedStart: start };
+export const newlyLate = { ...decrease, plannedStart: original };
 // 合成库单独指定审核部门。原 APD 第二归属及任职保留作调离对照。
 export const reviewDepartmentId = 'capi08reviewteam000000001';
 const volunteer = 'volunteer_service';
@@ -263,7 +273,7 @@ export async function createReviewFixture(
 }
 
 // 按 D4 普通单场夹具建稿。政策同时覆盖建稿时点和历史场次，不能用 D13 的默认生效期。
-async function historicalSession(f: D13Fixture) {
+async function historicalSession(f: D13Fixture, plannedStart: Date) {
   const { db, creator } = f;
   const { activityId, sessionId, positionId } = await createD13Draft(f, { withPosition: true });
   if (!positionId) throw new Error('缺少活动保障服务岗');
@@ -307,12 +317,13 @@ async function historicalSession(f: D13Fixture) {
   });
 
   // 保留建稿时的将来日期检查，之后才固定已发布的历史活动、场岗和打卡窗。
-  const period = { startAt: start, endAt: end };
+  // 19 点起开放签到。计划开场和实际打卡分别入库，迟到早退由结算投影判断。
+  const period = { startAt: plannedStart, endAt: end };
   await db.activity.update({
     where: { id: activityId },
     data: { ...period, statusCode: 'published' },
   });
-  await db.activitySession.update({
+  const { lateGraceMinutes, earlyLeaveThresholdMinutes } = await db.activitySession.update({
     where: { id: sessionId },
     data: {
       ...period,
@@ -321,6 +332,7 @@ async function historicalSession(f: D13Fixture) {
       checkOutOpenAt: start,
       checkOutCloseAt: end,
     },
+    select: { lateGraceMinutes: true, earlyLeaveThresholdMinutes: true },
   });
   await db.activitySessionPosition.update({ where: { id: positionId }, data: period });
   await db.activityResponsibilityAssignment.create({
@@ -358,7 +370,14 @@ async function historicalSession(f: D13Fixture) {
       timePolicySelectionRevisionId: selection.id,
       contributionPolicySelectionRevisionId: null,
       resolvedConfig: {
-        sessions: [{ sessionId, positions: [{ positionId, attendanceRoleCode: 'service' }] }],
+        sessions: [
+          {
+            sessionId,
+            lateGraceMinutes,
+            earlyLeaveThresholdMinutes,
+            positions: [{ positionId, attendanceRoleCode: 'service' }],
+          },
+        ],
         timePolicyPointers: {
           selectionRevisionId: selection.id,
           selectionRevision: selection.revision,
@@ -513,7 +532,7 @@ async function postOriginal(f: ReviewFixture, activityId: string, memberId: stri
 
 // 单场两人，沿用合成身份和封场夹具。只走有时段来源的 V3，贡献制度保持 legacy。
 // 甲是负责人兼同场对照人。目标队员单独建号，不能拿给甲的入账提醒充当本人通知。
-async function closedSession(f: ReviewFixture, originalCheckIn: Date) {
+async function closedSession(f: ReviewFixture, originalCheckIn: Date, plannedStart: Date) {
   const { db, app, creator, reviewer, finalReviewer } = f;
   const member = await db.member.create({
     data: {
@@ -537,7 +556,7 @@ async function closedSession(f: ReviewFixture, originalCheckIn: Date) {
       status: 'ACTIVE',
     },
   });
-  const { activityId, sessionId, positionId } = await historicalSession(f);
+  const { activityId, sessionId, positionId } = await historicalSession(f, plannedStart);
   for (const { memberId, operatorUserId, checkInAt, hash } of [
     { memberId: creator.memberId, operatorUserId: creator.id, checkInAt: start, hash: 'b' },
     { memberId: member.id, operatorUserId: account.id, checkInAt: originalCheckIn, hash: 'c' },
@@ -673,12 +692,12 @@ export async function official(f: ReviewFixture, activityId: string) {
   };
 }
 
-export async function applyForCorrection(f: ReviewFixture, expected = increase) {
+export async function correctionSubmission(f: ReviewFixture, expected: typeof increase) {
   const { originalCheckIn, checkIn, reason } = expected;
   const originalSeconds = (end.getTime() - originalCheckIn.getTime()) / 1000;
   expect(originalSeconds + expected.delta).toBe(expected.seconds);
   const { activityId, segment, memberId, posted, batchId, baseSettlementVersionId } =
-    await closedSession(f, originalCheckIn);
+    await closedSession(f, originalCheckIn, expected.plannedStart);
   const { participationIdentityId } = segment;
   const server = httpServer(humanCorrectionTestApp(f));
   const base = D13_APP + '/' + activityId;
@@ -735,7 +754,7 @@ export async function applyForCorrection(f: ReviewFixture, expected = increase) 
   const prior = before.results.find((r) => r.participationIdentityId === participationIdentityId);
   if (!prior) throw new Error('目标队员未入账');
   expect(prior.recognizedServiceHours.toFixed(2)).toBe((originalSeconds / 3600).toFixed(2));
-  expect(prior.recognizedContributionPoints.toFixed(2)).toBe('2.00');
+  expect(prior.recognizedContributionPoints.toFixed(2)).toBe(expected.originalPoints);
 
   // V3 要求回传十进制时长、全组根分录和原分摊。只改签到，数值从到离推导，省略改分。
   const seconds = (Date.parse(checkOutAt) - checkIn.getTime()) / 1000;
@@ -787,6 +806,38 @@ export async function applyForCorrection(f: ReviewFixture, expected = increase) 
     requestedChangeJson,
   };
   const submit = () => request(server).post(url).set('Authorization', f.creator.auth).send(body);
+  return {
+    submit,
+    server,
+    get,
+    base,
+    url,
+    activityId,
+    memberId,
+    participationIdentityId,
+    segment,
+    before,
+    prior,
+    target,
+    roots,
+    baseSettlementVersionId,
+    rootManifestId: root.manifestId,
+    requestedChangeJson,
+  };
+}
+
+export async function applyForCorrection(f: ReviewFixture, expected = increase) {
+  const { submit, server, url, prior, ...facts } = await correctionSubmission(f, expected);
+  const {
+    activityId,
+    participationIdentityId,
+    before,
+    baseSettlementVersionId,
+    get,
+    requestedChangeJson,
+  } = facts;
+  expect(facts.segment).toMatchObject({ lateFlag: false, earlyLeaveFlag: false });
+  expect(prior).toMatchObject({ lateFlag: false, earlyLeaveFlag: false });
   const submitted = (await submit().expect(201)).body
     .data as AppActivityTimeCorrectionSubmitResultDto;
   const { requestId, requestVersion } = submitted;
@@ -807,7 +858,7 @@ export async function applyForCorrection(f: ReviewFixture, expected = increase) 
     requestVersion,
     statusCode: 'pending',
     participationIdentityId,
-    reason,
+    reason: expected.reason,
     requestedChangeJson,
   });
   const record = () =>
@@ -842,21 +893,10 @@ export async function applyForCorrection(f: ReviewFixture, expected = increase) 
   };
   await unchanged();
   return {
+    ...facts,
     expected,
-    requestedChangeJson,
-    activityId,
-    memberId,
-    participationIdentityId,
-    segment,
-    target,
-    roots,
-    before,
     requestId,
     requestVersion,
-    baseSettlementVersionId,
-    rootManifestId: root.manifestId,
-    get,
-    base,
     post,
     detail,
     record,
@@ -967,6 +1007,8 @@ export async function verifyPosting(
   const revised = after.segments.find((s) => s.participationIdentityId === participationIdentityId);
   expect(revised).toMatchObject({
     baseRevisionId: old.id,
+    lateFlag: false,
+    earlyLeaveFlag: false,
     sourceCheckInEventId: old.sourceCheckInEventId,
     checkInAt: expected.checkIn,
     checkOutAt: end,
@@ -1027,6 +1069,8 @@ export async function verifyPosting(
     });
     const current = after.results.find((r) => r.participationIdentityId === id);
     expect(current?.resultCode).toBe(initial.resultCode);
+    expect(current?.lateFlag).toBe(initial.lateFlag);
+    expect(current?.earlyLeaveFlag).toBe(initial.earlyLeaveFlag);
     expect(current?.recognizedContributionPoints).toEqual(initial.recognizedContributionPoints);
     if (id === participationIdentityId)
       expect(current?.recognizedServiceHours.toFixed(2)).toBe(expected.hours);

@@ -254,6 +254,24 @@ describe('完结后只更正到场时间（单场、V3 来源、原核定分）'
         ],
       },
       { ...v3, allocations: [{ ...allocation, baseAllocationRevisionId: 'unrelated-allocation' }] },
+      // 只把签退从 02 点改到 01 点，时长与秒数一致，但会新增早退。
+      {
+        ...v3,
+        segments: [
+          {
+            ...segment,
+            checkInAt: a.expected.originalCheckIn.toISOString(),
+            checkOutAt: shift(new Date(segment.checkOutAt)),
+            serviceHours: '4.00',
+          },
+        ],
+        timeCorrection: {
+          ...v3.timeCorrection,
+          items: v3.timeCorrection.items.map((item) =>
+            item.rootEntryId === a.target.id ? { ...item, recognizedSeconds: 14400 } : item,
+          ),
+        },
+      },
       { ...v3, segments: [{ ...segment, serviceHours: '8.00' }] },
       { ...v3, segments: [{ ...segment, serviceHours: '4.00' }] },
       {

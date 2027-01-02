@@ -495,6 +495,80 @@ function assertCompletedTimeRequest(type: string, changes: CorrectionChangeSet) 
     throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
 }
 
+// 受控物化只能写无迟到、早退标记的新段，完结后的时间更正又不能改人员标记。
+// 在已锁活动的事务里，只查本次改动的有效原段。旧账成功回执不走这条写入校验。
+async function assertUnflaggedCorrection(
+  tx: PrismaTx,
+  activityId: string,
+  changes: CorrectionChangeSet,
+) {
+  const invalid = () => new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+  const allocations = changes.allocations;
+  if (!allocations || allocations.length !== changes.segments.length) throw invalid();
+  const rows = await tx.$queryRaw<
+    Array<{
+      allocationId: string;
+      segmentId: string;
+      participationIdentityId: string;
+      segmentKey: string;
+      lateFlag: boolean;
+      earlyLeaveFlag: boolean;
+      checkInAt: Date;
+      checkOutAt: Date | null;
+      startAt: Date;
+      endAt: Date;
+      lateGraceMinutes: unknown;
+      earlyLeaveThresholdMinutes: unknown;
+    }>
+  >`
+    SELECT a.id AS "allocationId", s.id AS "segmentId", s."participationIdentityId", s."segmentKey",
+           s."lateFlag", s."earlyLeaveFlag", s."checkInAt", s."checkOutAt", act."startAt", act."endAt",
+           frozen.item->'lateGraceMinutes' AS "lateGraceMinutes",
+           frozen.item->'earlyLeaveThresholdMinutes' AS "earlyLeaveThresholdMinutes"
+      FROM "ParticipantTimeAllocationRevision" a
+      JOIN "ParticipantServiceSegmentRevision" s ON s.id = a."sourceSegmentId"
+      JOIN "Activity" act ON act.id = a."activityId"
+      JOIN "ActivityRuleSnapshot" snap ON snap.id = a."ruleSnapshotId"
+        AND snap."activityId" = a."activityId" AND snap."snapshotHash" = a."ruleSnapshotHash"
+      LEFT JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(snap."resolvedConfig"->'sessions') = 'array'
+             THEN snap."resolvedConfig"->'sessions' ELSE '[]'::jsonb END
+      ) AS frozen(item) ON frozen.item->>'sessionId' = a."sessionId"
+     WHERE a."activityId" = ${activityId}
+       AND a.id = ANY(${allocations.map((row) => row.baseAllocationRevisionId)}::text[])
+       AND ${effectiveCorrectionAllocation}
+     ORDER BY s.id FOR SHARE OF s
+  `;
+  const byId = new Map(rows.map((row) => [row.allocationId, row]));
+  if (rows.length !== allocations.length || byId.size !== allocations.length) throw invalid();
+  // 每个场次都在发布时校验的活动起止范围内。受限连接不读场次表，改用活动
+  // 起止和原场次冻结的宽限作保守判断。签到提前或签退延后不会新增标记。
+  const within = (ms: number, minutes: unknown) =>
+    typeof minutes === 'number' &&
+    Number.isInteger(minutes) &&
+    minutes >= 0 &&
+    minutes <= 60 &&
+    ms <= minutes * 60_000;
+  for (const [index, edit] of changes.segments.entries()) {
+    const allocation = allocations[index]; // V3 解析时两组均按同一身份、段键排序。
+    const base = byId.get(allocation.baseAllocationRevisionId);
+    if (
+      !base ||
+      base.segmentId !== allocation.baseSegmentRevisionId ||
+      base.participationIdentityId !== edit.participationIdentityId ||
+      base.segmentKey !== edit.segmentKey ||
+      !base.checkOutAt ||
+      base.lateFlag !== false ||
+      base.earlyLeaveFlag !== false ||
+      (edit.checkInAt > base.checkInAt &&
+        !within(+edit.checkInAt - +base.startAt, base.lateGraceMinutes)) ||
+      (edit.checkOutAt < base.checkOutAt &&
+        !within(+base.endAt - +edit.checkOutAt, base.earlyLeaveThresholdMinutes))
+    )
+      throw invalid();
+  }
+}
+
 @Injectable()
 export class CorrectionApplicationService {
   constructor(
@@ -1003,6 +1077,9 @@ export class CorrectionApplicationService {
       // ⭐ §3.25 末句:基础版本变化 ⇒ 置 voided 并要求新申请(**不允许照旧批准**)。
       //    刻意排在人员隔离**之前**:版本都换了,谁来审都没有意义。
       const drift = await this.detectBaseDrift(tx, anchor.activityId, run, request);
+      // 读取来源可能等锁，仍由下方的实时资格复核把关。版本漂移保留原作废流程。
+      if (drift === null && completed && input.actionCode === 'approve')
+        await assertUnflaggedCorrection(tx, anchor.activityId, changeSet);
       const finalActor = options?.human ? await authorize() : actor;
       if (completed && (finalActor.memberId !== actor.memberId || actor.id !== finalActor.id))
         throw new BizException(BizCode.RBAC_FORBIDDEN);
@@ -1027,7 +1104,6 @@ export class CorrectionApplicationService {
       if (evaluateCorrectionReviewSeparation(request, finalActor.id) !== null) {
         throw new BizException(BizCode.CORRECTION_REVIEW_SELF_FORBIDDEN);
       }
-
       const reviewedAt = new Date();
       if (
         stage &&
@@ -1178,6 +1254,8 @@ export class CorrectionApplicationService {
             options?.human ? request.actor.id : undefined,
           );
           if (resumable !== null) {
+            if (needsTwoReviews && request.statusCode !== 'applied')
+              await assertUnflaggedCorrection(tx, anchor.activityId, changeSet);
             if (
               needsTwoReviews &&
               request.statusCode === 'applied' &&
@@ -1743,8 +1821,10 @@ export class CorrectionApplicationService {
       if (request.statusCode !== 'applying' || application.statusCode !== 'preparing') {
         throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
       }
-      if (requiresTwoCorrectionReviews(run.activityStatusCode))
+      if (requiresTwoCorrectionReviews(run.activityStatusCode)) {
         assertCompletedTimeRequest(request.requestTypeCode, changeSet);
+        await assertUnflaggedCorrection(tx, anchor.activityId, changeSet);
+      }
       this.assertContributionCorrectionWrite(baseVersion, changeSet);
 
       if (
@@ -2200,6 +2280,7 @@ export class CorrectionApplicationService {
       throw invalid();
     const prior = new Map(baseResults.map((row) => [row.participationIdentityId, row]));
     if (!contents.changed) throw invalid();
+    await assertUnflaggedCorrection(tx, input.activityId, changes);
     const corrected = await this.correctionTimeAllocation.completedHours(
       tx,
       input.activityId,
