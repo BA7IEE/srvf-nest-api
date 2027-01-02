@@ -1039,36 +1039,22 @@ describe('App managed activities core', () => {
     },
   );
 
-  it('rejects an A-member moving a draft to a non-member department even with cross-org grants', async () => {
+  it('rejects an A-member moving a draft to B without cross-org grant', async () => {
     const owner = await createMember('cross-org-denied');
     const activityId = await createManagedDraft(owner, 'Cross-org denied draft');
-    const move = () =>
-      request(httpServer(app))
-        .patch(`/api/app/v1/my/managed-activities/${activityId}`)
-        .set('Authorization', owner.auth)
-        .send({ organizationId: targetOrganizationId });
-    const unchanged = () =>
-      expect(
-        prisma.activity.findUniqueOrThrow({
-          where: { id: activityId },
-          select: { organizationId: true },
-        }),
-      ).resolves.toEqual({ organizationId });
 
-    expectBizError(await move(), BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
-    await unchanged();
-    await grantCrossOrgInitiation(
-      owner.memberId,
-      BindingScopeType.ORGANIZATION,
-      targetOrganizationId,
-    );
-    await grantCrossOrgInitiation(
-      owner.memberId,
-      BindingScopeType.ORGANIZATION_TREE,
-      targetBranchOrganizationId,
-    );
-    expectBizError(await move(), BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
-    await unchanged();
+    const response = await request(httpServer(app))
+      .patch(`/api/app/v1/my/managed-activities/${activityId}`)
+      .set('Authorization', owner.auth)
+      .send({ organizationId: targetOrganizationId });
+
+    expectBizError(response, BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
+    await expect(
+      prisma.activity.findUniqueOrThrow({
+        where: { id: activityId },
+        select: { organizationId: true },
+      }),
+    ).resolves.toEqual({ organizationId });
   });
 
   it.each([
@@ -1095,16 +1081,9 @@ describe('App managed activities core', () => {
     },
   );
 
-  it('requires target-department B publication permission to move a draft there', async () => {
+  it('requires target-department membership and B publication permission to move a draft there', async () => {
     const owner = await createMember('move-b-publish');
     const activityId = await createManagedDraft(owner, 'Move draft to B');
-    await prisma.memberOrganizationMembership.create({
-      data: {
-        memberId: owner.memberId,
-        organizationId: targetOrganizationId,
-        membershipType: 'SECONDARY',
-      },
-    });
     const move = () =>
       request(httpServer(app))
         .patch(`/api/app/v1/my/managed-activities/${activityId}`)
@@ -1112,6 +1091,28 @@ describe('App managed activities core', () => {
         .send({ organizationId: targetOrganizationId });
     const where = { id: activityId };
     try {
+      await grantCrossOrgInitiation(
+        owner.memberId,
+        BindingScopeType.ORGANIZATION,
+        targetOrganizationId,
+      );
+      await grantCrossOrgInitiation(
+        owner.memberId,
+        BindingScopeType.ORGANIZATION_TREE,
+        targetBranchOrganizationId,
+      );
+      expectBizError(await move(), BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
+      await expect(
+        prisma.activity.findUniqueOrThrow({ where, select: { organizationId: true } }),
+      ).resolves.toEqual({ organizationId });
+
+      await prisma.memberOrganizationMembership.create({
+        data: {
+          memberId: owner.memberId,
+          organizationId: targetOrganizationId,
+          membershipType: 'SECONDARY',
+        },
+      });
       await prisma.organization.update({
         where: { id: targetOrganizationId },
         data: { activityInitiationMode: 'B' },
