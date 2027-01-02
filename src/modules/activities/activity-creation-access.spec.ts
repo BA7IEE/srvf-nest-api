@@ -41,6 +41,7 @@ function setup() {
   });
   const read = jest.fn().mockResolvedValue({
     id,
+    organizationId: 'current-org',
     initiatorMemberId: user.memberId,
     statusCode: 'draft',
     activityPositions: [],
@@ -77,7 +78,7 @@ function setup() {
     access,
     config: { activityResponsibilityWorkflow: { enabled: true } },
     allocationModes: { assertValidMode: jest.fn() },
-    initiationPolicy: { resolveInitiator },
+    initiationPolicy: { resolveOrdinaryInitiator: resolveInitiator },
     images,
   });
   return {
@@ -146,7 +147,7 @@ describe('ordinary managed draft creation identity', () => {
     h.receipt.mockResolvedValueOnce({ activityId: id });
     await expect(h.get()).resolves.toEqual({ activityId: id });
     await expect(h.post()).resolves.toMatchObject({ id, statusCode: 'draft' });
-    expect(h.resolveInitiator).toHaveBeenCalled();
+    expect(h.resolveInitiator).toHaveBeenCalledWith(user, 'current-org', h.tx, undefined);
     expect(h.access.assertCanOrThrow).not.toHaveBeenCalled();
     expect(h.tx.activity.create).not.toHaveBeenCalled();
     expect(h.tx.activityCreationCommandReceipt.create).not.toHaveBeenCalled();

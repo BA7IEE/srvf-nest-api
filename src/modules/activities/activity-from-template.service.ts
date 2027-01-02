@@ -1123,6 +1123,14 @@ export class ActivityFromTemplateService {
     }
     if (existing.initiatorMemberId || (login && !existing.deletedAt))
       assertDraftVisible(existing, actor.memberId);
+    if (login) {
+      await this.metricAccess.assertOrdinaryCreation(
+        tx,
+        actor,
+        existing.organizationId,
+        input.initiatorMemberId,
+      );
+    }
     return existing;
   }
 

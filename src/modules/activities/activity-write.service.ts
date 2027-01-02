@@ -120,12 +120,6 @@ export class ActivityWriteService {
         if (existing) {
           await lockManagedDraftReceipt(tx, existing.activityId);
           const actor = await login.lock(tx);
-          await this.initiationPolicy.resolveInitiator(
-            actor,
-            dto.organizationId,
-            dto.initiatorMemberId,
-            tx,
-          );
           if (existing.requestHash !== requestHash) throw new BizException(BizCode.BAD_REQUEST);
           const activity = await tx.activity.findFirst({
             where: { id: existing.activityId, deletedAt: null },
@@ -133,12 +127,29 @@ export class ActivityWriteService {
           });
           if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
           assertDraftVisible(activity, actor.memberId);
+          await this.initiationPolicy.resolveOrdinaryInitiator(
+            actor,
+            activity.organizationId,
+            tx,
+            dto.initiatorMemberId,
+          );
           return toResponseDto(activity, await this.images.signImages(activity));
         }
       }
       assertActivityMapLocation(dto);
-      const actor = authorization === 'managed' ? await login.lock(tx) : currentUser;
-      const created = await this.materializeDraft(tx, dto, actor);
+      // Only the original privileged admin command may designate a different initiator.
+      // Its override and formal-initiator checks still run inside materializeDraft.
+      const delegated =
+        authorization === 'rbac' &&
+        dto.initiatorMemberId !== undefined &&
+        dto.initiatorMemberId !== currentUser.memberId;
+      const ordinary = this.config.activityResponsibilityWorkflow.enabled && !delegated;
+      if (ordinary && !currentUser.memberId)
+        throw new BizException(BizCode.ACTIVITY_INITIATOR_NOT_FORMAL);
+      const actor = ordinary
+        ? await login.lock(tx)
+        : await this.initiationPolicy.resolveLegacyCreator(currentUser, dto.organizationId, tx);
+      const created = await this.materializeDraft(tx, dto, actor, ordinary);
       if (dto.gradeCodes?.length)
         await this.qualifications.setDraftGrades(tx, created.id, dto.gradeCodes);
 
@@ -198,17 +209,25 @@ export class ActivityWriteService {
     tx: Prisma.TransactionClient,
     dto: CreateActivityDto,
     currentUser: CurrentUserPayload,
+    ordinary = false,
   ) {
     const startAt = new Date(dto.startAt);
     const endAt = new Date(dto.endAt);
-    const initiatorMemberId = this.config.activityResponsibilityWorkflow.enabled
-      ? await this.initiationPolicy.resolveInitiator(
+    const initiatorMemberId = ordinary
+      ? await this.initiationPolicy.resolveOrdinaryInitiator(
           currentUser,
           dto.organizationId,
-          dto.initiatorMemberId,
           tx,
+          dto.initiatorMemberId,
         )
-      : currentUser.memberId;
+      : this.config.activityResponsibilityWorkflow.enabled
+        ? await this.initiationPolicy.resolveInitiator(
+            currentUser,
+            dto.organizationId,
+            dto.initiatorMemberId,
+            tx,
+          )
+        : currentUser.memberId;
     await this.access.assertDictItemValid(
       DICT_TYPE_ACTIVITY_TYPE,
       dto.activityTypeCode,

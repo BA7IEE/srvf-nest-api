@@ -409,6 +409,8 @@ type InsuranceRequirementMock = ReturnType<typeof makeInsuranceRequirementMock>;
 
 function makeInitiationPolicyMock() {
   return {
+    resolveLegacyCreator: jest.fn((actor: CurrentUserPayload) => Promise.resolve(actor)),
+    resolveOrdinaryInitiator: jest.fn().mockResolvedValue('member-operator'),
     resolveInitiator: jest
       .fn<Promise<string>, [unknown, string, string | undefined, unknown?]>()
       .mockResolvedValue('member-initiator'),
@@ -1212,9 +1214,8 @@ describe('ActivitiesService (characterization)', () => {
         status: 'ACTIVE',
       });
       prisma.activity.create.mockResolvedValue(
-        makeActivityRow({ statusCode: 'draft', initiatorMemberId: 'member-delegated' }),
+        makeActivityRow({ statusCode: 'draft', initiatorMemberId: 'member-operator' }),
       );
-      initiationPolicy.resolveInitiator.mockResolvedValue('member-delegated');
       const service = makeService(prisma, { initiationPolicy, workflowEnabled: true });
       const user = makeCurrentUser({ memberId: 'member-operator' });
       prisma.user.findFirst.mockResolvedValue({
@@ -1224,22 +1225,22 @@ describe('ActivitiesService (characterization)', () => {
       });
 
       await service.create(
-        makeCreateDto({ initiatorMemberId: 'member-delegated' }),
+        makeCreateDto({ initiatorMemberId: 'member-operator' }),
         user,
         META,
         'managed',
       );
 
-      expect(initiationPolicy.resolveInitiator).toHaveBeenCalledWith(
+      expect(initiationPolicy.resolveOrdinaryInitiator).toHaveBeenCalledWith(
         user,
         'org-1',
-        'member-delegated',
         prisma,
+        'member-operator',
       );
-      expect(initiationPolicy.resolveInitiator.mock.invocationCallOrder[0]).toBeGreaterThan(
+      expect(initiationPolicy.resolveOrdinaryInitiator.mock.invocationCallOrder[0]).toBeGreaterThan(
         prisma.$transaction.mock.invocationCallOrder[0],
       );
-      expect(initiationPolicy.resolveInitiator.mock.invocationCallOrder[0]).toBeLessThan(
+      expect(initiationPolicy.resolveOrdinaryInitiator.mock.invocationCallOrder[0]).toBeLessThan(
         prisma.activity.create.mock.invocationCallOrder[0],
       );
     });

@@ -27,6 +27,7 @@ import {
 import { IdParamDto } from '../../common/dto/id-param.dto';
 import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { ordinaryInitiationDescription } from './activity-initiation-description';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import {
   ActivityDetailResponseDto,
@@ -115,6 +116,9 @@ export class ActivitiesController {
   @ApiOperation({
     summary:
       '创建活动(initial statusCode=draft;禁 statusCode / audit 字段) [rbac: activity.create.record]',
+    description:
+      ordinaryInitiationDescription +
+      '后台仍须具备创建权限，代他人发起还须通过原有的指定发起人校验。',
   })
   @ApiWrappedCreatedResponse(ActivityResponseDto)
   @ApiBizErrorResponse(

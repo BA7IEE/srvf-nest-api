@@ -361,6 +361,11 @@ model MemberAudienceTagAssignment {
 
 // ===== V2 第一阶段:organizations =====
 
+enum ActivityInitiationMode {
+  A
+  B
+}
+
 model Organization {
   id                      String             @id @default(cuid())
   name                    String
@@ -369,6 +374,8 @@ model Organization {
   code                    String?            @unique
   parentId                String?
   nodeTypeCode            String
+  // NULL inherits the team default A.
+  activityInitiationMode  ActivityInitiationMode?
   // 终态 scoped-authz PR1(2026-07-01 goal「组织基座」;冻结稿 §3.0.1 R1/R3):两 additive 可空列,
   // 纯加列 / 无 default / 无回填。establishmentStatusCode → 设立状态字典 org_establishment_status
   //(`formal`=正式;`provisional`=筹备组;空=未登记，不从 ACTIVE 推定);groupFunctionCode → 组功能留口字典 group_function

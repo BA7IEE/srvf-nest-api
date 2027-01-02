@@ -26,6 +26,7 @@ import {
 } from '../../../common/decorators/api-response.decorator';
 import { IdParamDto } from '../../../common/dto/id-param.dto';
 import { BizCode } from '../../../common/exceptions/biz-code.constant';
+import { ordinaryInitiationDescription } from '../activity-initiation-description';
 import { ActivitySimpleDraftService } from '../activity-simple-draft.service';
 import { ActivityMetricSelectionQueryService } from '../activity-metric-selection-query.service';
 import { ActivityPublishReviewResponseDto } from '../activity-publish-review.dto';
@@ -119,7 +120,10 @@ export class AdminSimpleActivitiesController {
     engine: 'authz-scoped',
     scopes: ['responsibility'],
   })
-  @ApiOperation({ summary: '本人从精确模板原子创建单场次草稿 [rbac: activity.create.record]' })
+  @ApiOperation({
+    summary: '本人从精确模板原子创建单场次草稿 [rbac: activity.create.record]',
+    description: ordinaryInitiationDescription + '操作人须具备创建权限并由本人发起。',
+  })
   @ApiWrappedCreatedResponse(AdminSimpleActivityCreationResultDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
@@ -158,6 +162,7 @@ export class AdminSimpleActivitiesController {
   })
   @ApiOperation({
     summary: '本人不使用模板，原子创建单场次、单岗位草稿 [rbac: activity.create.record]',
+    description: ordinaryInitiationDescription + '操作人须具备创建权限并由本人发起。',
   })
   @ApiWrappedCreatedResponse(AdminSimpleActivityCreationResultDto)
   @ApiBizErrorResponse(

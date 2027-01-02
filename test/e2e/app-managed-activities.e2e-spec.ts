@@ -946,6 +946,71 @@ describe('App managed activities core', () => {
     });
   });
 
+  it.each([true, false])(
+    'rejects first POST to an active non-member team without consuming the draft key (keyed=%s)',
+    async (keyed) => {
+      const owner = await createMember('outside-team');
+      const target = await prisma.organization.findUniqueOrThrow({
+        where: { id: targetOrganizationId },
+        select: { name: true, status: true, parentId: true, deletedAt: true },
+      });
+      expect(target).toMatchObject({
+        status: OrganizationStatus.ACTIVE,
+        parentId: targetBranchOrganizationId,
+        deletedAt: null,
+      });
+      const memberships = () =>
+        prisma.memberOrganizationMembership.findMany({
+          where: { memberId: owner.memberId },
+          select: { organizationId: true, status: true, endedAt: true, deletedAt: true },
+        });
+      const home = [{ organizationId, status: 'ACTIVE', endedAt: null, deletedAt: null }];
+      expect(await memberships()).toEqual(home);
+      const title = 'Ordinary team draft ' + sequence;
+      const operationKey = 'ordinary-team-' + sequence;
+      const payload = { ...createPayload(title), ...(keyed ? { operationKey } : {}) };
+      const post = (body: object) =>
+        request(httpServer(app))
+          .post('/api/app/v1/my/managed-activities')
+          .set('Authorization', owner.auth)
+          .send(body);
+      const counts = () =>
+        Promise.all([
+          workflowWriteCounts(),
+          prisma.activityCreationCommandReceipt.count(),
+          prisma.activitySession.count(),
+          prisma.activitySessionPosition.count(),
+          prisma.activityPlace.count(),
+        ]);
+      const before = await counts();
+      const denied = await post({ ...payload, organizationId: targetOrganizationId }).expect(403);
+      expect(denied.body).toEqual({ code: 20020, message: '无权为该组织发起活动', data: null });
+      for (const value of [targetOrganizationId, target.name, owner.memberId, title, operationKey])
+        expect(JSON.stringify(denied.body)).not.toContain(value);
+      expect(await counts()).toEqual(before);
+      expect(await memberships()).toEqual(home);
+
+      const created = await post(payload).expect(201);
+      const id = created.body.data.activity.id as string;
+      const rows = await prisma.activity.findMany({
+        where: { title },
+        select: { id: true, organizationId: true, initiatorMemberId: true, statusCode: true },
+      });
+      expect(rows).toEqual([
+        { id, organizationId, initiatorMemberId: owner.memberId, statusCode: 'draft' },
+      ]);
+      if (keyed) {
+        const receipt = await prisma.activityCreationCommandReceipt.findUniqueOrThrow({
+          where: { activityId: id },
+        });
+        expect(receipt).toMatchObject({ operationKey, actorUserId: owner.userId });
+        const saved = await counts();
+        expect((await post(payload).expect(201)).body.data.activity.id).toBe(id);
+        expect(await counts()).toEqual(saved);
+      }
+    },
+  );
+
   it('rejects an A-member moving a draft to B without cross-org grant', async () => {
     const owner = await createMember('cross-org-denied');
     const activityId = await createManagedDraft(owner, 'Cross-org denied draft');

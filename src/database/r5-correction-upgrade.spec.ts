@@ -103,6 +103,7 @@ describe('qualified correction installations, 169 to 173 only', () => {
       '20261225030000_member_account_grant_item',
       '20261230031000_activity_participation_intent_and_recruitment',
       '20261231140000_ordinary_settlement_withdrawal',
+      '20270101133500_activity_initiation_mode',
     ]);
     expect(() => compileCorrectionUpgrade({ identity, previous })).toThrow(
       'R5_UNREVIEWED_UPGRADE_PATH',
