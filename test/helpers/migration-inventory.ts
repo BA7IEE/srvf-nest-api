@@ -49,6 +49,10 @@ export const TRUSTED_CORRECTION_REVIEW_MIGRATION = Object.freeze({
   name: '20270101031900_trusted_correction_review',
   sha256: 'c8590597a13a0a1fd57b2ecdf8e8d762dfbbc49473a3833f87dd9e5576d85773',
 });
+export const ACTIVITY_INITIATION_MODE_MIGRATION = Object.freeze({
+  name: '20270101133500_activity_initiation_mode',
+  sha256: 'ca0c41fd98023ebe2d7c9cd1ba84394d7ed0cf5aea6d3631bf8965acad9c2f09',
+});
 const successors: readonly MigrationSource[] = Object.freeze([
   MILESTONE_MIGRATION,
   SETTLEMENT_GUARD_MIGRATION,
@@ -137,6 +141,7 @@ const successors: readonly MigrationSource[] = Object.freeze([
     sha256: '6c4486a865268530cc08cd0f18bf8ec6548ba7475cf8a42299fc3a9b201f22c8',
   },
   TRUSTED_CORRECTION_REVIEW_MIGRATION,
+  ACTIVITY_INITIATION_MODE_MIGRATION,
 ]);
 
 // This large fixture is runtime data, not a giant inferred TypeScript literal.

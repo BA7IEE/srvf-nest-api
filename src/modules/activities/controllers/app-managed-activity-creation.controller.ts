@@ -11,6 +11,7 @@ import {
 } from '../../../common/decorators/current-user.decorator';
 import { LoginScoped, RequiresPermission } from '../../../common/decorators/route-authz.decorator';
 import { BizCode } from '../../../common/exceptions/biz-code.constant';
+import { ordinaryInitiationDescription } from '../activity-initiation-description';
 import { BizException } from '../../../common/exceptions/biz.exception';
 import { AppIdentityResolver } from '../../users/app-identity.resolver';
 import { ActivityCreationService } from '../activity-creation.service';
@@ -47,12 +48,17 @@ export class AppManagedActivityCreationController {
     'activity.create.cross-org',
     'activity-responsibility.override.record',
   )
-  @ApiOperation({ summary: 'App 从精确模板创建草稿（含地点快照、幂等） [auth]' })
+  @ApiOperation({
+    summary: 'App 从精确模板创建草稿（含地点快照、幂等） [auth]',
+    description: ordinaryInitiationDescription + '正式队员须在本人所属部门发起。',
+  })
   @ApiWrappedCreatedResponse(AppActivityCreationResultDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
     BizCode.FORBIDDEN,
     BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_INITIATOR_NOT_FORMAL,
+    BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN,
     BizCode.ACTIVITY_STATUS_INVALID,
     BizCode.ACTIVITY_CREATE_FROM_TEMPLATE_OPERATION_KEY_CONFLICT,
     BizCode.ACTIVITY_METRIC_REFERENCE_UNAVAILABLE,

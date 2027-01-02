@@ -55973,6 +55973,7 @@
     },
     "/api/app/v1/my/managed-activities/from-template": {
       "post": {
+        "description": "普通发起按目标部门的设置校验，未设置时继承全队默认 A。A 不额外要求发布权，B 要求操作人对目标组织有 activity.publish.record。正式队员须在本人所属部门发起。",
         "operationId": "AppManagedActivityCreationController_quick",
         "parameters": [],
         "requestBody": {
@@ -56051,7 +56052,7 @@
             }
           },
           "403": {
-            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100) / 只有正式队员可以发起活动(code=20019) / 无权为该组织发起活动(code=20020)",
             "content": {
               "application/json": {
                 "schema": {
@@ -56066,9 +56067,11 @@
                       "type": "integer",
                       "enum": [
                         40300,
-                        30100
+                        30100,
+                        20019,
+                        20020
                       ],
-                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作; 20019: 只有正式队员可以发起活动; 20020: 无权为该组织发起活动",
                       "example": 40300
                     },
                     "message": {
@@ -57181,6 +57184,7 @@
     },
     "/api/admin/v1/activities/from-template": {
       "post": {
+        "description": "普通发起按目标部门的设置校验，未设置时继承全队默认 A。A 不额外要求发布权，B 要求操作人对目标组织有 activity.publish.record。操作人须具备创建权限并由本人发起。",
         "operationId": "AdminSimpleActivitiesController_create",
         "parameters": [],
         "requestBody": {
@@ -57453,6 +57457,7 @@
     },
     "/api/admin/v1/activities/simple-direct": {
       "post": {
+        "description": "普通发起按目标部门的设置校验，未设置时继承全队默认 A。A 不额外要求发布权，B 要求操作人对目标组织有 activity.publish.record。操作人须具备创建权限并由本人发起。",
         "operationId": "AdminSimpleActivitiesController_createDirect",
         "parameters": [],
         "requestBody": {
@@ -58726,6 +58731,7 @@
         ]
       },
       "post": {
+        "description": "普通发起按目标部门的设置校验，未设置时继承全队默认 A。A 不额外要求发布权，B 要求操作人对目标组织有 activity.publish.record。后台仍须具备创建权限，代他人发起还须通过原有的指定发起人校验。",
         "operationId": "ActivitiesController_create",
         "parameters": [],
         "requestBody": {
@@ -75892,6 +75898,7 @@
         ]
       },
       "post": {
+        "description": "普通发起按目标部门的设置校验，未设置时继承全队默认 A。A 不额外要求发布权，B 要求操作人对目标组织有 activity.publish.record。正式队员须在本人所属部门发起，重试时重新校验。",
         "operationId": "AppManagedActivitiesController_create",
         "parameters": [],
         "requestBody": {
@@ -77542,6 +77549,7 @@
     },
     "/api/app/v1/my/managed-activities/{activityId}/clone": {
       "post": {
+        "description": "普通发起按目标部门的设置校验，未设置时继承全队默认 A。A 不额外要求发布权，B 要求操作人对目标组织有 activity.publish.record。复制时须有源活动的复制资格，重试时重新核验目标部门的发起资格。",
         "operationId": "AppManagedActivitiesController_clone",
         "parameters": [
           {
@@ -178787,6 +178795,11 @@
       "AppManagedActivityCloneCommandDto": {
         "type": "object",
         "properties": {
+          "newDate": {
+            "type": "string",
+            "description": "新活动开始日期（北京时间），保留原时刻，省略时沿用原时间",
+            "format": "date"
+          },
           "operationKey": {
             "type": "string",
             "description": "同一次复制重试时复用该标识，主动再复制时使用新标识；旧调用可省略",

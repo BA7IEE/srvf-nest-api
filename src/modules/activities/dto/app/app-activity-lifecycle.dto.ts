@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsDateString, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
 
 // App 生命周期命令 DTO 与 Admin cancel DTO 物理隔离。取消的 strongConfirmed 是
@@ -99,6 +99,15 @@ export class AppActivityArchiveResultDto {
 }
 
 export class AppManagedActivityCloneCommandDto {
+  @ApiPropertyOptional({
+    description: '新活动开始日期（北京时间），保留原时刻，省略时沿用原时间',
+    format: 'date',
+  })
+  @OmittableOnly()
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  newDate?: string;
+
   @ApiPropertyOptional({
     description: '同一次复制重试时复用该标识，主动再复制时使用新标识；旧调用可省略',
     minLength: 8,

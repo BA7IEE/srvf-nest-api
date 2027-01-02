@@ -702,21 +702,15 @@ describe('activity responsibility workflow local acceptance', () => {
     await bindCrossOrgRole(crossOrgInitiator, organizationBId);
     await bindUserRole(organizationBOwner, publishReviewerRoleId, organizationBId);
 
-    const crossOrgDraftId = await createManagedDraft(
-      crossOrgInitiator,
-      'Local Cross Organization Draft',
-      organizationBId,
+    const before = await prisma.activity.count();
+    expectBizError(
+      await request(httpServer(app))
+        .post('/api/app/v1/my/managed-activities')
+        .set('Authorization', crossOrgInitiator.auth)
+        .send(activityPayload('Local Cross Organization Draft', organizationBId)),
+      BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN,
     );
-    await expect(
-      prisma.activity.findUniqueOrThrow({
-        where: { id: crossOrgDraftId },
-        select: { organizationId: true, initiatorMemberId: true, statusCode: true },
-      }),
-    ).resolves.toEqual({
-      organizationId: organizationBId,
-      initiatorMemberId: crossOrgInitiator.memberId,
-      statusCode: 'draft',
-    });
+    expect(await prisma.activity.count()).toBe(before);
 
     const otherActivityId = await createManagedDraft(
       organizationBOwner,

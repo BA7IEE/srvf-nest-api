@@ -913,6 +913,62 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     });
   });
 
+  it('locks the ordinary command before resolving the current department mode', async () => {
+    const owner = await user('mode');
+    const route = '/api/app/v1/my/managed-activities';
+    const body = {
+      title: '普通发起模式切换',
+      activityTypeCode: 'training',
+      organizationId,
+      startAt: '2099-10-01T01:00:00.000Z',
+      endAt: '2099-10-01T05:00:00.000Z',
+      location: '手机快建会场',
+      locationLongitude: selectedPoint.longitude,
+      locationLatitude: selectedPoint.latitude,
+      allocationModeCode: 'first_come',
+    };
+    const operationKey = key('mode');
+    const send = (payload: object = { ...body, operationKey }) =>
+      request(httpServer(app)).post(route).set('Authorization', owner.auth).send(payload);
+    const where = { id: organizationId };
+    const before = await db.activity.count();
+    const denied = BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN;
+    try {
+      const blocked = await duringCreationWait(
+        db,
+        { userId: owner.id, operationKey },
+        () => send(),
+        async (tx) => {
+          await tx.organization.update({ where, data: { activityInitiationMode: 'B' } });
+        },
+      );
+      expectBizError(blocked, denied);
+      expectBizError(await send(body), denied);
+      expect(await db.activity.count()).toBe(before);
+      await db.organization.update({ where, data: { activityInitiationMode: null } });
+      const id = (await send().expect(201)).body.data.activity.id as string;
+      const replay = await duringCreationWait(
+        db,
+        { activityId: id },
+        () => send(),
+        async (tx) => {
+          await tx.organization.update({ where, data: { activityInitiationMode: 'B' } });
+        },
+      );
+      expectBizError(replay, denied);
+      const binding = await grant(owner.id, ['activity.publish.record']);
+      expect((await send().expect(201)).body.data.activity.id).toBe(id);
+      await db.roleBinding.update({ where: { id: binding.id }, data: { status: 'SUSPENDED' } });
+      expectBizError(await send(), denied);
+      await db.organization.update({ where, data: { activityInitiationMode: 'A' } });
+      expect((await send().expect(201)).body.data.activity.id).toBe(id);
+      expect(await db.activity.count()).toBe(before + 1);
+      expect(await db.activityCreationCommandReceipt.count({ where: { activityId: id } })).toBe(1);
+    } finally {
+      await db.organization.update({ where, data: { activityInitiationMode: null } });
+    }
+  });
+
   it('creates and saves a direct draft with only the organization create grant, resubmits after return and never inherits an active same-type template', async () => {
     const server = httpServer(app);
     const owner = await user('direct');
@@ -1180,12 +1236,14 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     return { id, draft, read };
   }
 
-  async function simpleTemplateVersion(schemaVersion: 3 | 4 | 5, versionOffset = 0) {
+  async function simpleTemplateVersion(schemaVersion: 1 | 2 | 3 | 4 | 5, versionOffset = 0) {
     if (schemaVersion === 5) return templateId;
     const source = await db.activityTemplate.findUniqueOrThrow({ where: { id: templateId } });
     const definition = JSON.parse(JSON.stringify(source.definitionJson));
     delete definition.contributionPolicySelection;
-    if (schemaVersion === 3) delete definition.timePolicySelection;
+    if (schemaVersion < 4) delete definition.timePolicySelection;
+    if (schemaVersion < 3) delete definition.metricSelection;
+    if (schemaVersion < 2) delete definition.registrationForm;
     const version = await db.activityTemplate.create({
       data: {
         code: key(`simpleV${schemaVersion}`),
@@ -1246,6 +1304,26 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
           db.auditLog.count({ where: { resourceId: activityId } }),
         ]);
       const before = await counts();
+      try {
+        await db.organization.update({
+          where: { id: organizationId },
+          data: { activityInitiationMode: 'B' },
+        });
+        expectBizError(await send(), BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
+        expectBizError(
+          await request(httpServer(app))
+            .post(url)
+            .set('Authorization', owner.auth)
+            .send({ ...body, operationKey: key('blocked') }),
+          BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN,
+        );
+        expect(await counts()).toEqual(before);
+      } finally {
+        await db.organization.update({
+          where: { id: organizationId },
+          data: { activityInitiationMode: null },
+        });
+      }
       const moved = await duringCreationWait(db, { activityId }, send, async (tx) => {
         await tx.activity.update({
           where,
@@ -3730,4 +3808,325 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     expect(slots[0].longitude?.toNumber()).toBe(point.longitude);
     expect(slots[0].latitude?.toNumber()).toBe(point.latitude);
   });
+
+  it('PUB68 手机模板区分非正式队员与部门拒绝，重放不返原稿', async () => {
+    const owner = await user('mode_grade');
+    const binding = await grant(owner.id, ['activity.create.record']);
+    await db.roleBinding.update({
+      where: { id: binding.id },
+      data: { scopeType: 'GLOBAL', scopeOrgId: null },
+    });
+    const body = {
+      title: '权限收回前的模板草稿',
+      templateVersionId: await simpleTemplateVersion(1, 950),
+      organizationId,
+      startAt: '2099-09-01T00:00:00.000Z',
+      endAt: '2099-09-01T02:00:00.000Z',
+      location: '线上活动',
+      isOnline: true,
+      useActivityLocationForUnmappedSessions: true,
+      confirmedCapacity: 2,
+      defaultPlaceVisibilityCode: 'command',
+    };
+    const send = (operationKey: string) =>
+      request(httpServer(app))
+        .post('/api/app/v1/my/managed-activities/from-template')
+        .set('Authorization', owner.auth)
+        .send({ ...body, operationKey });
+    const original = key('grade_original');
+    const id = (await send(original).expect(201)).body.data.activity.activityId as string;
+    const counts = () =>
+      Promise.all([
+        db.activity.count(),
+        db.activityCreationCommandReceipt.count(),
+        db.activitySession.count(),
+        db.activitySessionPosition.count(),
+        db.activityPlace.count(),
+      ]);
+    const before = await counts();
+    const where = { id: owner.memberId };
+    const org = { id: organizationId };
+    try {
+      await db.member.update({ where, data: { gradeCode: 'reserve' } });
+      for (const code of [20019, 20020]) {
+        if (code === 20020) {
+          await db.member.update({ where, data: { gradeCode: 'level-3' } });
+          await db.organization.update({ where: org, data: { activityInitiationMode: 'B' } });
+        }
+        for (const op of [original, key('grade_new')]) {
+          const res = await send(op).expect(403);
+          expect(res.body).toEqual({
+            code,
+            message: code === 20019 ? '只有正式队员可以发起活动' : '无权为该组织发起活动',
+            data: null,
+          });
+          for (const secret of [id, body.title, op])
+            expect(JSON.stringify(res.body)).not.toContain(secret);
+          expect(await counts()).toEqual(before);
+        }
+      }
+      const publish = await grant(owner.id, ['activity.publish.record']);
+      await db.activityTemplate.update({
+        where: { id: body.templateVersionId },
+        data: { statusCode: 'retired' },
+      });
+      expect((await send(original).expect(201)).body.data.activity.activityId).toBe(id);
+      await db.roleBinding.update({ where: { id: publish.id }, data: { status: 'SUSPENDED' } });
+      const revoked = await send(original).expect(403);
+      expectBizError(revoked, BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
+      expect(JSON.stringify(revoked.body)).not.toContain(id);
+      expect(JSON.stringify(revoked.body)).not.toContain(body.title);
+      expect(await counts()).toEqual(before);
+    } finally {
+      await db.member.update({ where, data: { gradeCode: 'level-3' } });
+      await db.organization.update({ where: org, data: { activityInitiationMode: null } });
+    }
+  });
+
+  it.each(['mobile', 'simple-direct', 'from-template'] as const)(
+    'PUB68 %s 切 B 后可保存本人旧稿，新建与重放须有本组织发布权',
+    async (route) => {
+      const owner = await user('mode_save');
+      const mobile = route === 'mobile';
+      if (!mobile) await grant(owner.id, ['activity.create.record']);
+      const server = httpServer(app);
+      const url = mobile ? '/api/app/v1/my/managed-activities' : ROOT + '/' + route;
+      const fields = {
+        organizationId,
+        startAt: '2099-09-01T00:00:00.000Z',
+        endAt: '2099-09-01T02:00:00.000Z',
+        location: '合成会场',
+      };
+      const simple = {
+        ...fields,
+        places: selectedAddress(fields.location),
+        instance: {
+          capacity: 2,
+          registrationDeadline: null,
+          description: null,
+          registrationNotes: null,
+        },
+      };
+      const body = mobile
+        ? {
+            ...fields,
+            activityTypeCode: 'training',
+            locationLongitude: selectedPoint.longitude,
+            locationLatitude: selectedPoint.latitude,
+            allocationModeCode: 'first_come',
+          }
+        : {
+            ...simple,
+            defaultPlaceVisibilityCode: 'staff',
+            ...(route === 'simple-direct'
+              ? { activityTypeCode: 'training' }
+              : { templateVersionId: await simpleTemplateVersion(3, 960), confirmedCapacity: 2 }),
+          };
+      const title = '切换前的本人草稿';
+      const savedTitle = '切换后保存的本人草稿';
+      const send = (operationKey: string) =>
+        request(server)
+          .post(url)
+          .set('Authorization', owner.auth)
+          .send({ ...body, title, operationKey });
+      const create = async (op: string): Promise<string> => {
+        const data = (await send(op).expect(201)).body.data;
+        const id = mobile ? data.activity.id : data.activityId;
+        expect(id).toEqual(expect.any(String));
+        return id;
+      };
+      const counts = () =>
+        Promise.all([
+          db.activity.count(),
+          db.activitySession.count(),
+          db.activitySessionPosition.count(),
+          db.activityPlace.count(),
+          db.activityCreationCommandReceipt.count(),
+        ]);
+      const old = key('old');
+      const fresh = key('fresh');
+      const id = await create(old);
+      const where = { id: organizationId };
+      const deny = async (op: string, draftId: string) => {
+        const res = await send(op).expect(403);
+        expect(res.body).toEqual({ code: 20020, message: '无权为该组织发起活动', data: null });
+        for (const value of [draftId, title, savedTitle, op])
+          expect(JSON.stringify(res.body)).not.toContain(value);
+      };
+      try {
+        await db.organization.update({ where, data: { activityInitiationMode: 'B' } });
+        const path = mobile ? url + '/' + id : ROOT + '/' + id + '/simple-draft';
+        const read = async () =>
+          (await request(server).get(path).set('Authorization', owner.auth).expect(200)).body.data;
+        const draft = await read();
+        if (mobile) {
+          await request(server)
+            .patch(path)
+            .set('Authorization', owner.auth)
+            .send({ title: savedTitle, expectedUpdatedAt: draft.activity.updatedAt })
+            .expect(200);
+        } else {
+          await request(server)
+            .put(path)
+            .set('Authorization', owner.auth)
+            .send({ ...simple, title: savedTitle, expectedDraftHash: draft.draftHash })
+            .expect(200);
+        }
+        const saved = await read();
+        expect(mobile ? saved.activity.title : saved.title).toBe(savedTitle);
+        const before = await counts();
+        await deny(old, id);
+        await deny(fresh, id);
+        expect(await counts()).toEqual(before);
+        const publish = await grant(owner.id, ['activity.publish.record']);
+        const created = await create(fresh);
+        expect(created).not.toBe(id);
+        const row = () => db.activity.findUniqueOrThrow({ where: { id: created } });
+        const original = await row();
+        expect(original).toMatchObject({
+          organizationId,
+          initiatorMemberId: owner.memberId,
+          statusCode: 'draft',
+          title,
+        });
+        const after = await counts();
+        expect(after[0]).toBe(before[0] + 1);
+        if (route === 'from-template') {
+          expect(after[4]).toBe(before[4]);
+          expect(original.createFromTemplateOperationKey).toBe(fresh);
+          expect(original.createFromTemplateRequestHash).toMatch(/^[a-f0-9]{64}$/);
+        } else {
+          expect(after[4]).toBe(before[4] + 1);
+          expect(
+            await db.activityCreationCommandReceipt.findUniqueOrThrow({
+              where: { activityId: created },
+            }),
+          ).toMatchObject({ actorUserId: owner.id, operationKey: fresh });
+        }
+        expect(await create(fresh)).toBe(created);
+        await db.roleBinding.update({ where: { id: publish.id }, data: { status: 'SUSPENDED' } });
+        await deny(fresh, created);
+        await deny(key('revoked'), created);
+        expect(await counts()).toEqual(after);
+        expect(await row()).toEqual(original);
+        expect(await db.activity.findUniqueOrThrow({ where: { id } })).toMatchObject({
+          title: savedTitle,
+          initiatorMemberId: owner.memberId,
+          statusCode: 'draft',
+        });
+      } finally {
+        await db.organization.update({ where, data: { activityInitiationMode: null } });
+      }
+    },
+  );
+
+  it.each([1, 2, 3, 4, 5] as const)('mobile V%s initiation and replay', checkMobileMode);
+
+  async function checkMobileMode(schemaVersion: 1 | 2 | 3 | 4 | 5) {
+    const owner = await user('mobile_mode');
+    const codes = ['activity.create.record'];
+    if (schemaVersion >= 4) codes.push('activity.time-policy.select');
+    if (schemaVersion === 5) codes.push('activity.contribution-policy.select');
+    const creation = await grant(owner.id, codes);
+    await db.roleBinding.update({
+      where: { id: creation.id },
+      data: { scopeType: 'GLOBAL', scopeOrgId: null },
+    });
+    const where = { id: organizationId };
+    const home = await db.organization.findUniqueOrThrow({ where });
+    const other = await db.organization.create({
+      data: { name: '模板异部门', nodeTypeCode: 'team', parentId: home.parentId },
+    });
+    await db.organizationClosure.createMany({
+      data: [
+        { ancestorId: other.id, descendantId: other.id, depth: 0 },
+        { ancestorId: home.parentId!, descendantId: other.id, depth: 1 },
+      ],
+    });
+    const body = {
+      title: '手机模板发起',
+      templateVersionId: await simpleTemplateVersion(schemaVersion, 800),
+      startAt: '2099-09-01T00:00:00.000Z',
+      endAt: '2099-09-01T02:00:00.000Z',
+      location: '线上活动',
+      isOnline: true,
+      useActivityLocationForUnmappedSessions: true,
+      confirmedCapacity: 2,
+      defaultPlaceVisibilityCode: 'command',
+    };
+    const send = (operationKey: string, target = organizationId) =>
+      request(httpServer(app))
+        .post('/api/app/v1/my/managed-activities/from-template')
+        .set('Authorization', owner.auth)
+        .send({ ...body, operationKey, organizationId: target });
+    const counts = () =>
+      Promise.all([
+        db.activity.count(),
+        db.activitySession.count(),
+        db.activitySessionPosition.count(),
+        db.activityPlace.count(),
+        db.activityCreationCommandReceipt.count(),
+      ]);
+    const denied = BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN;
+    const a = key('mobile_a');
+    const b = key('mobile_b');
+    try {
+      await db.organization.update({
+        where,
+        data: { activityInitiationMode: schemaVersion === 3 ? 'A' : null },
+      });
+      const first = (await send(a).expect(201)).body.data;
+      expect(first.replayed).toBe(false);
+      expect(first.activity.createdStatusCode).toBe('draft');
+      const before = await counts();
+      expect((await send(a).expect(201)).body.data).toEqual({ ...first, replayed: true });
+      expectBizError(await send(key('other'), other.id), denied);
+      await db.organization.update({ where, data: { activityInitiationMode: 'B' } });
+      const blocked = await send(a);
+      expectBizError(blocked, denied);
+      expect(JSON.stringify(blocked.body)).not.toContain(first.activity.activityId);
+      expectBizError(await send(b), denied);
+      expect(await counts()).toEqual(before);
+
+      const publish = await grant(owner.id, ['activity.publish.record']);
+      await db.organization.update({ where, data: { activityInitiationMode: 'A' } });
+      const authorized = key('authorized_a');
+      const created = (await send(authorized).expect(201)).body.data;
+      expect(created.activity.createdStatusCode).toBe('draft');
+      expect((await send(authorized).expect(201)).body.data.replayed).toBe(true);
+      await db.organization.update({ where, data: { activityInitiationMode: 'B' } });
+      const prior = await counts();
+      const second = (await send(b).expect(201)).body.data;
+      const id = second.activity.activityId as string;
+      expect(second.replayed).toBe(false);
+      expect(id).not.toBe(first.activity.activityId);
+      expect(await db.activity.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        organizationId,
+        initiatorMemberId: owner.memberId,
+        statusCode: 'draft',
+      });
+      const saved = await counts();
+      expect(saved[0]).toBe(prior[0] + 1);
+      expectBizError(await send(key('foreign'), other.id), denied);
+      expect((await send(b).expect(201)).body.data).toEqual({ ...second, replayed: true });
+      const revoked = await duringCreationWait(
+        db,
+        { activityId: id },
+        () => send(b),
+        async (tx) => {
+          await tx.roleBinding.update({
+            where: { id: publish.id },
+            data: { status: 'SUSPENDED' },
+          });
+        },
+      );
+      expectBizError(revoked, denied);
+      expect(JSON.stringify(revoked.body)).not.toContain(id);
+      expectBizError(await send(b), denied);
+      expectBizError(await send(key('revoked')), denied);
+      expect(await counts()).toEqual(saved);
+    } finally {
+      await db.organization.update({ where, data: { activityInitiationMode: null } });
+    }
+  }
 });

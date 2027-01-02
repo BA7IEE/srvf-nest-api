@@ -35,6 +35,7 @@ import {
   type CurrentUserPayload,
 } from '../../../common/decorators/current-user.decorator';
 import { BizCode } from '../../../common/exceptions/biz-code.constant';
+import { ordinaryInitiationDescription } from '../activity-initiation-description';
 import { BizException } from '../../../common/exceptions/biz.exception';
 import type { AuditMeta } from '../../audit-logs/audit-logs.types';
 import { AppIdentityResolver } from '../../users/app-identity.resolver';
@@ -374,7 +375,10 @@ export class AppManagedActivitiesController {
     engine: 'authz-scoped',
   })
   @RequiresPermission('activity-responsibility.override.record', 'activity.create.cross-org')
-  @ApiOperation({ summary: 'App 正式队员创建本人作为发起人的活动草稿 [auth]' })
+  @ApiOperation({
+    summary: 'App 正式队员创建本人作为发起人的活动草稿 [auth]',
+    description: ordinaryInitiationDescription + '正式队员须在本人所属部门发起，重试时重新校验。',
+  })
   @ApiWrappedCreatedResponse(AppManagedActivityDetailDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
@@ -587,7 +591,12 @@ export class AppManagedActivitiesController {
     engine: 'authz-scoped',
   })
   @RequiresPermission('activity-responsibility.override.record', 'activity.create.cross-org')
-  @ApiOperation({ summary: 'App 发起人/负责人复制活动配置与正文图片为新草稿 [auth]' })
+  @ApiOperation({
+    summary: 'App 发起人/负责人复制活动配置与正文图片为新草稿 [auth]',
+    description:
+      ordinaryInitiationDescription +
+      '复制时须有源活动的复制资格，重试时重新核验目标部门的发起资格。',
+  })
   @ApiWrappedCreatedResponse(AppManagedActivityCloneResultDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,

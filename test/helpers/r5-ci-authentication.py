@@ -28,7 +28,7 @@ REVIEW_EXECUTOR = 'r5_review_executor_20270101'
 REVIEW_MIGRATION = '20270101031900_trusted_correction_review'
 REVIEW_MIGRATION_SHA256 = 'c8590597a13a0a1fd57b2ecdf8e8d762dfbbc49473a3833f87dd9e5576d85773'
 REVIEW_INSTALL_SOURCE_DIGESTS = {
-    'a0ce87787d753a793ae6017f04300aeae94ad336bb080a6d76188fc7295abacd': 182,
+    '00d7a09ba6eac83280cddd392ea988440bced42e956d33baa6989858a89d7604': 183,
 }
 DOCKER = ['docker', '--host=unix:///var/run/docker.sock']
 # The original combined 3.5GiB fixture ceiling is unchanged. PG now has room
@@ -234,7 +234,7 @@ def provision_review_executor(identity: dict, install: str, expected_sources: li
     # Independently determine the expected manifest from that verified checkout
     # source, never from the manifest under test, then parse each echo boundary
     # and pin its raw bytes, directory, order and whole concatenation to the
-    # exact reviewed 182 sources.
+    # exact reviewed 183 sources (including the post-review 133500 migration).
     if (env.get('GITHUB_ACTIONS') != 'true' or not args.regressions
             or args.regression_shard not in ('d7', 'remaining')):
         raise RuntimeError('REVIEW_FIXTURE_SCOPE_REJECTED')
@@ -253,7 +253,8 @@ def provision_review_executor(identity: dict, install: str, expected_sources: li
     expected_count = REVIEW_INSTALL_SOURCE_DIGESTS.get(expected_digest)
     if expected_count is None or len(expected_sources) != expected_count:
         raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
-    if expected_sources[-1] != {'name': REVIEW_MIGRATION, 'sha256': REVIEW_MIGRATION_SHA256}:
+    if (len(expected_sources) < 2
+            or expected_sources[-2] != {'name': REVIEW_MIGRATION, 'sha256': REVIEW_MIGRATION_SHA256}):
         raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
     matches = list(re.finditer(r'(?m)^\\echo ([0-9]{14}_[a-z0-9_]+)\n', install))
     if not matches or matches[0].start() != 0:

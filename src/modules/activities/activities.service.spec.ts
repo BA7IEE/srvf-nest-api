@@ -409,6 +409,8 @@ type InsuranceRequirementMock = ReturnType<typeof makeInsuranceRequirementMock>;
 
 function makeInitiationPolicyMock() {
   return {
+    resolveLegacyCreator: jest.fn((actor: CurrentUserPayload) => Promise.resolve(actor)),
+    resolveOrdinaryInitiator: jest.fn().mockResolvedValue('member-operator'),
     resolveInitiator: jest
       .fn<Promise<string>, [unknown, string, string | undefined, unknown?]>()
       .mockResolvedValue('member-initiator'),
@@ -1212,9 +1214,8 @@ describe('ActivitiesService (characterization)', () => {
         status: 'ACTIVE',
       });
       prisma.activity.create.mockResolvedValue(
-        makeActivityRow({ statusCode: 'draft', initiatorMemberId: 'member-delegated' }),
+        makeActivityRow({ statusCode: 'draft', initiatorMemberId: 'member-operator' }),
       );
-      initiationPolicy.resolveInitiator.mockResolvedValue('member-delegated');
       const service = makeService(prisma, { initiationPolicy, workflowEnabled: true });
       const user = makeCurrentUser({ memberId: 'member-operator' });
       prisma.user.findFirst.mockResolvedValue({
@@ -1224,22 +1225,22 @@ describe('ActivitiesService (characterization)', () => {
       });
 
       await service.create(
-        makeCreateDto({ initiatorMemberId: 'member-delegated' }),
+        makeCreateDto({ initiatorMemberId: 'member-operator' }),
         user,
         META,
         'managed',
       );
 
-      expect(initiationPolicy.resolveInitiator).toHaveBeenCalledWith(
+      expect(initiationPolicy.resolveOrdinaryInitiator).toHaveBeenCalledWith(
         user,
         'org-1',
-        'member-delegated',
         prisma,
+        'member-operator',
       );
-      expect(initiationPolicy.resolveInitiator.mock.invocationCallOrder[0]).toBeGreaterThan(
+      expect(initiationPolicy.resolveOrdinaryInitiator.mock.invocationCallOrder[0]).toBeGreaterThan(
         prisma.$transaction.mock.invocationCallOrder[0],
       );
-      expect(initiationPolicy.resolveInitiator.mock.invocationCallOrder[0]).toBeLessThan(
+      expect(initiationPolicy.resolveOrdinaryInitiator.mock.invocationCallOrder[0]).toBeLessThan(
         prisma.activity.create.mock.invocationCallOrder[0],
       );
     });
@@ -1336,7 +1337,7 @@ describe('ActivitiesService (characterization)', () => {
 
   // ============ E. update:state-machine + audit 接线 ============
   describe('update — state-machine & audit wiring', () => {
-    it('workflow draft 真实改组织时在 Activity 锁后用持久化 initiator + tx 复核资格', async () => {
+    it('workflow draft 真实改组织时在 Activity 锁后走普通发起资格策略并校验持久化 initiator', async () => {
       const prisma = makePrismaMock();
       const initiationPolicy = makeInitiationPolicyMock();
       const stateMachine = makeStateMachineMock({ allowed: true, nextStatusCode: 'draft' });
@@ -1363,15 +1364,46 @@ describe('ActivitiesService (characterization)', () => {
         'managed',
       );
 
-      expect(initiationPolicy.assertInitiatorEligible).toHaveBeenCalledWith(
+      expect(initiationPolicy.resolveOrdinaryInitiator).toHaveBeenCalledWith(
         user,
         'org-2',
-        'member-persisted',
         prisma,
+        'member-persisted',
       );
-      expect(initiationPolicy.assertInitiatorEligible.mock.invocationCallOrder[0]).toBeGreaterThan(
+      expect(initiationPolicy.resolveOrdinaryInitiator.mock.invocationCallOrder[0]).toBeGreaterThan(
         prisma.$queryRaw.mock.invocationCallOrder[0],
       );
+    });
+
+    it('workflow draft 改部门按普通发起规则拒绝时不写活动', async () => {
+      const prisma = makePrismaMock();
+      const initiationPolicy = makeInitiationPolicyMock();
+      initiationPolicy.resolveOrdinaryInitiator.mockRejectedValue(
+        new BizException(BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN),
+      );
+      prisma.activity.findFirst.mockResolvedValue(
+        makeActivityRow({
+          statusCode: 'draft',
+          organizationId: 'org-1',
+          initiatorMemberId: 'member-persisted',
+        }),
+      );
+      const service = makeService(prisma, {
+        initiationPolicy,
+        stateMachine: makeStateMachineMock({ allowed: true, nextStatusCode: 'draft' }),
+        workflowEnabled: true,
+      });
+
+      await expect(
+        service.update(
+          'act-1',
+          makeUpdateDto({ organizationId: 'org-2' }),
+          makeCurrentUser({ memberId: 'member-persisted' }),
+          META,
+          'managed',
+        ),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN));
+      expect(prisma.activity.update).not.toHaveBeenCalled();
     });
 
     it('workflow draft organizationId 同值不调用发起资格策略', async () => {
@@ -1432,7 +1464,7 @@ describe('ActivitiesService (characterization)', () => {
           'managed',
         ),
       ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_FOUND));
-      expect(initiationPolicy.assertInitiatorEligible).not.toHaveBeenCalled();
+      expect(initiationPolicy.resolveOrdinaryInitiator).not.toHaveBeenCalled();
       expect(prisma.activity.update).not.toHaveBeenCalled();
     });
 

@@ -40,6 +40,8 @@ import { join, resolve } from 'node:path';
 import request from 'supertest';
 
 import { PrismaService } from '../../src/database/prisma.service';
+import { activitySafeSelect } from '../../src/modules/activities/activity-access.service';
+import { ActivityAuditRecorder } from '../../src/modules/activities/activity-audit-recorder';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import {
   fingerprintContributionPolicyVersion,
@@ -195,6 +197,9 @@ export function e4N1InstallRetainFailure(
     message: `E4_N1_INSTALL_STAGE_FAILURE phase=${stage} reason=${reason}`,
   };
 }
+
+// Jest isolates this module per suite. Only the verified historical owner sets this marker.
+let historicalE4Database: string | undefined;
 
 /** E4 local validation touches only this checkout's explicitly approved w98.
  * CI uses its existing assigned worker/global setup; no template or other-worker mutation here. */
@@ -447,6 +452,7 @@ export function installE4ValidationDatabase(options?: {
           ADD COLUMN "locationSupplement" TEXT CHECK ("locationSupplement" IS NULL)
         `;
       });
+      historicalE4Database = deriveTestDbName();
     } finally {
       await db.$disconnect();
     }
@@ -755,9 +761,11 @@ export async function createE13Fixture(): Promise<E13Fixture> {
     await db.user.update({ where: { id: reviewerUser.id }, data: { memberId: reviewerMember.id } });
 
     const root = await db.organization.create({
+      select: { id: true },
       data: { name: key('root'), nodeTypeCode: key('root_type') },
     });
     const organization = await db.organization.create({
+      select: { id: true },
       data: { name: key('organization'), nodeTypeCode: key('team_type'), parentId: root.id },
     });
     await db.organizationClosure.createMany({
@@ -888,25 +896,60 @@ export async function createE13Draft(
   fixture: E13Fixture,
   options: { withPosition?: boolean } = {},
 ): Promise<E13Draft> {
-  const activity = await request(httpServer(fixture.app))
-    .post(`${E13_ADMIN}/activities`)
-    .set('Authorization', fixture.creator.auth)
-    .send({
-      title: fixture.key('activity'),
-      activityTypeCode: 'event_support',
-      allocationModeCode: 'first_come',
-      organizationId: fixture.organizationId,
-      startAt: '2099-09-01T08:00:00.000Z',
-      endAt: '2099-09-01T10:00:00.000Z',
-      registrationDeadline: '2099-08-31T12:00:00.000Z',
-      location: 'E1-3 集合点',
-      locationLongitude: 114.0612,
-      locationLatitude: 22.5461,
-      visibilityCode: 'internal',
-      isPublicRegistration: true,
-    })
-    .expect(201);
-  const activityId = activity.body.data.id as string;
+  const input = {
+    title: fixture.key('activity'),
+    activityTypeCode: 'event_support',
+    allocationModeCode: 'first_come',
+    organizationId: fixture.organizationId,
+    startAt: '2099-09-01T08:00:00.000Z',
+    endAt: '2099-09-01T10:00:00.000Z',
+    registrationDeadline: '2099-08-31T12:00:00.000Z',
+    location: 'E1-3 集合点',
+    locationLongitude: 114.0612,
+    locationLatitude: 22.5461,
+    visibilityCode: 'internal',
+    isPublicRegistration: true,
+  };
+  let activityId: string;
+  if (historicalE4Database !== undefined) {
+    // The current POST locks a department setting that did not exist in E4.
+    // Seed only its draft and audit here. Session, position and policy commands stay live.
+    activityId = await fixture.db.$transaction(async (tx) => {
+      const [state] = await tx.$queryRaw<{ name: string; prefix: number }[]>`
+        SELECT current_database()::text AS name, count(*)::int AS prefix
+        FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+      `;
+      expect(state.name).toBe(historicalE4Database);
+      expect(state.prefix).toBeGreaterThanOrEqual(136);
+      expect(state.prefix).toBeLessThanOrEqual(153);
+      const created = await tx.activity.create({
+        data: { ...input, statusCode: 'draft', initiatorMemberId: fixture.creator.memberId },
+        select: activitySafeSelect,
+      });
+      expect(created).toMatchObject({
+        title: input.title,
+        organizationId: fixture.organizationId,
+        initiatorMemberId: fixture.creator.memberId,
+        statusCode: 'draft',
+      });
+      await fixture.app.get(ActivityAuditRecorder).logCreate({
+        created,
+        actorUserId: fixture.creator.id,
+        actorRoleSnap: Role.SUPER_ADMIN,
+        nextStatusCode: 'draft',
+        auditMeta: { requestId: randomBytes(16).toString('hex'), ip: null, ua: null },
+        tx,
+      });
+      return created.id;
+    });
+  } else {
+    const activity = await request(httpServer(fixture.app))
+      .post(`${E13_ADMIN}/activities`)
+      .set('Authorization', fixture.creator.auth)
+      .send(input)
+      .expect(201);
+    activityId = activity.body.data.id as string;
+  }
   // The legacy Admin creator intentionally has no App initiator identity.  E1-3's managed surface
   // is explicitly limited to the active initiating member, so this fixture models that persisted
   // ownership fact before exercising its standalone selection command.

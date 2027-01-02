@@ -13,8 +13,9 @@ import { claimAtStatus } from '../../common/prisma/claim-at-status.util';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { ActivityMarkdownImageCopyService } from '../attachments/activity-markdown-image-copy.service';
-import { extractAttachmentPlaceholderIds, rewriteBody } from '../content/content.constants';
-import { assertActivityMarkdownReferences, isActivityMarkdown } from './activity-markdown';
+import { rewriteBody } from '../content/content.constants';
+import { ActivityCreationLogin, lockManagedDraftReceipt } from './activity-creation-login';
+import { cloneClock, clonePictures, copiedPictures } from './activity-clone-plan';
 import { canonicalize } from './settlement-content-hash';
 import { ActivityAuditRecorder } from './activity-audit-recorder';
 import { ActivityNotificationProducer } from './activity-notification-producer';
@@ -40,12 +41,18 @@ export interface ActivityLifecycleResult {
 }
 
 export interface ActivityCloneCommand {
+  newDate?: string;
   title?: string;
   organizationId?: string;
   operationKey?: string;
 }
 
 const cloneSourceSelect = {
+  allocationModeCode: true,
+  coverImageKey: true,
+  coverAttachmentId: true,
+  galleryImageKeys: true,
+  galleryAttachmentIds: true,
   metricRequirementCode: true,
   selectedMetricSetVersionId: true,
   selectedMetricSetDefinitionHash: true,
@@ -382,43 +389,63 @@ export class ActivityLifecycleService {
       .update(
         canonicalize({
           activityId,
+          ...(command.newDate === undefined ? {} : { newDate: command.newDate }),
           title: command.title ?? null,
           organizationId: command.organizationId ?? null,
         }),
       )
       .digest('hex');
-    const replay = async (tx: PrismaTx) => {
-      if (!operation) return null;
-      const receipt = await tx.activityCreationCommandReceipt.findUnique({
-        where: { actorUserId_commandCode_operationKey: operation },
-        select: { requestHash: true, activityId: true },
-      });
-      if (receipt && receipt.requestHash !== requestHash) {
+    const login = new ActivityCreationLogin(user);
+    const authorize = async (tx: PrismaTx, current: ActivityFullRow) => {
+      const receipt = operation
+        ? await tx.activityCreationCommandReceipt.findUnique({
+            where: { actorUserId_commandCode_operationKey: operation },
+            select: { requestHash: true, activityId: true },
+          })
+        : null;
+      // Lock the source and any matching target before the account/member pair.
+      if (receipt && receipt.requestHash === requestHash)
+        await lockManagedDraftReceipt(tx, receipt.activityId);
+      const actor = await login.lock(tx);
+      if (isPrivateDraft(current))
+        await this.responsibilityPolicy.assertDraftInitiator(tx, current.id, actor);
+      else await this.responsibilityPolicy.assertOwnerOrOverride(tx, current.id, actor);
+      if (receipt && receipt.requestHash !== requestHash)
         throw new BizException(BizCode.ACTIVITY_LIFECYCLE_OPERATION_KEY_CONFLICT);
-      }
-      return receipt ? { activityId: receipt.activityId } : null;
-    };
 
-    const plan = await this.prisma.$transaction(async (tx) => {
-      const current = await this.activities.lockActivityForLifecycle(activityId, tx);
-      await this.assertLifecycleAuthority(tx, current, user);
-      const existing = await replay(tx);
-      if (existing) return { existing };
-      if (!isActivityMarkdown(current.content)) return {};
-      const imageIds = extractAttachmentPlaceholderIds(current.content.body);
-      if (!imageIds.length) return {};
-      await this.initiationPolicy.resolveInitiator(
-        user,
-        command.organizationId ?? current.organizationId,
-        undefined,
+      let targetOrganizationId = command.organizationId ?? current.organizationId;
+      if (receipt) {
+        const target = await tx.activity.findFirst({
+          where: { id: receipt.activityId, initiatorMemberId: actor.memberId, deletedAt: null },
+          select: { organizationId: true },
+        });
+        if (!target) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+        targetOrganizationId = target.organizationId;
+      }
+      const initiatorMemberId = await this.initiationPolicy.resolveOrdinaryInitiator(
+        actor,
+        targetOrganizationId,
         tx,
       );
-      await assertActivityMarkdownReferences(tx, current.id, current.content);
-      return { body: current.content.body, imageIds, newActivityId: randomUUID() };
+      const existing = receipt ? { activityId: receipt.activityId } : null;
+      return { actor, initiatorMemberId, targetOrganizationId, existing };
+    };
+    const plan = await this.prisma.$transaction(async (tx) => {
+      const current = await this.activities.lockActivityForLifecycle(activityId, tx);
+      const { actor, existing } = await authorize(tx, current);
+      if (existing) return { existing };
+      cloneClock(current.startAt, command.newDate, await this.readAuthoritativeNow(tx));
+      const pictures = await clonePictures(tx, current);
+      return { pictures, actor, newActivityId: randomUUID() };
     });
     if (plan.existing) return plan.existing;
-    const images = plan.imageIds
-      ? await this.markdownImages.prepare(activityId, plan.newActivityId, plan.imageIds, user)
+    const images = plan.pictures.imageIds.length
+      ? await this.markdownImages.prepare(
+          activityId,
+          plan.newActivityId,
+          plan.pictures.imageIds,
+          plan.actor,
+        )
       : [];
 
     return await this.prisma.$transaction(async (tx) => {
@@ -431,8 +458,10 @@ export class ActivityLifecycleService {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text`;
       }
       const current = await this.activities.lockActivityForLifecycle(activityId, tx);
-      await this.assertLifecycleAuthority(tx, current, user);
-      const existing = await replay(tx);
+      const { actor, initiatorMemberId, targetOrganizationId, existing } = await authorize(
+        tx,
+        current,
+      );
       if (existing) return existing;
       const source = await tx.activity.findFirst({
         where: { id: current.id, deletedAt: null },
@@ -440,15 +469,22 @@ export class ActivityLifecycleService {
       });
       if (!source) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
 
-      const body = isActivityMarkdown(source.content) ? source.content.body : undefined;
+      const now = await this.readAuthoritativeNow(tx);
+      const shift = cloneClock(source.startAt, command.newDate, now);
+      const pictures = await clonePictures(tx, source);
       if (
-        (plan.body !== undefined || (body && extractAttachmentPlaceholderIds(body).length)) &&
-        body !== plan.body
-      ) {
+        plan.pictures.snapshot !== pictures.snapshot ||
+        images.length !== pictures.imageIds.length ||
+        pictures.rows.some((row) => {
+          const data = images.find((image) => image.sourceImageId === row.id)?.input.data;
+          return (
+            !data ||
+            data.accessLevel !== row.accessLevel ||
+            Number(data.expireAt) !== Number(row.expireAt)
+          );
+        })
+      )
         throw new BizException(BizCode.ACTIVITY_CLONE_SOURCE_CHANGED);
-      }
-      if (images.length) await assertActivityMarkdownReferences(tx, source.id, source.content);
-      const targetOrganizationId = command.organizationId ?? source.organizationId;
       const set = source.selectedMetricSetVersionId
         ? await tx.activityMetricSetVersion.findFirst({
             where: { id: source.selectedMetricSetVersionId },
@@ -469,20 +505,13 @@ export class ActivityLifecycleService {
           throw new BizException(BizCode.ACTIVITY_METRIC_REFERENCE_UNAVAILABLE);
         throw error;
       }
-      let actor = user;
       const revalidateSelection = async () => {
-        actor = await this.metricAccess.current(tx, user, 'app');
-        await this.assertLifecycleAuthority(tx, current, actor);
-        await this.initiationPolicy.resolveInitiator(actor, targetOrganizationId, undefined, tx);
-        return actor;
+        const live = await this.metricAccess.current(tx, actor, 'app');
+        await this.assertLifecycleAuthority(tx, current, live);
+        await this.initiationPolicy.resolveOrdinaryInitiator(live, targetOrganizationId, tx);
+        return live;
       };
       if (selection) await revalidateSelection();
-      const initiatorMemberId = await this.initiationPolicy.resolveInitiator(
-        actor,
-        targetOrganizationId,
-        undefined,
-        tx,
-      );
       assertMapLocations(source, source.sessions);
       let created = await tx.activity.create({
         data: {
@@ -490,15 +519,21 @@ export class ActivityLifecycleService {
           title: command.title ?? source.title,
           activityTypeCode: source.activityTypeCode,
           organizationId: targetOrganizationId,
-          startAt: source.startAt,
-          endAt: source.endAt,
+          startAt: shift(source.startAt),
+          endAt: shift(source.endAt),
           location: source.location,
           isOnline: source.isOnline,
           locationSupplement: source.locationSupplement,
           description: source.description,
           capacity: source.capacity,
           genderRequirementCode: source.genderRequirementCode,
-          registrationDeadline: source.registrationDeadline,
+          registrationDeadline:
+            command.newDate === undefined &&
+            source.registrationDeadline &&
+            source.registrationDeadline > now
+              ? source.registrationDeadline
+              : null,
+          allocationModeCode: source.allocationModeCode,
           registrationNotes: source.registrationNotes,
           statusCode: 'draft',
           initiatorMemberId,
@@ -527,29 +562,25 @@ export class ActivityLifecycleService {
           currentPopulationRevision: 0,
           currentClosureRevision: null,
           registrationSchema: source.registrationSchema ?? Prisma.JsonNull,
-          // ⚠️ P2-14 刀 A:封面 / 图集**刻意不复制到克隆件**。
-          // 附件是按 `(ownerType='activity', ownerId)` 归属**源活动**的;把源活动的
-          // attachment id / key 抄进克隆件,就是造出一条「B 活动引用 A 活动的附件」——
-          // 那正是本刀的越权闸(`findOwnedAttachmentsOrThrow`)要拦的形状,
-          // 从写入口拦住却从克隆口放进来,等于闸形同虚设。
-          // 克隆件是 draft,使用者重新上传并设封面即可(与内容模块 clone 不复制附件同型)。
-          coverImageKey: null,
-          coverAttachmentId: null,
-          galleryImageKeys: [],
-          galleryAttachmentIds: [],
-          // P2-14 刀 B:两个裸 URL 遗留列已 DROP,克隆时无需(也无法)再写它们。
-          content: images.length ? Prisma.JsonNull : (source.content ?? Prisma.JsonNull),
+          content:
+            pictures.body && images.length ? Prisma.JsonNull : (source.content ?? Prisma.JsonNull),
           locationLongitude: source.locationLongitude,
           locationLatitude: source.locationLatitude,
         },
         select: cloneCreatedAuditSelect,
       });
 
-      if (plan.body !== undefined) {
+      if (images.length) {
         const replacements = await this.markdownImages.finalize(tx, images, auditMeta);
+        if (pictures.imageIds.some((id) => !replacements.has(id)))
+          throw new BizException(BizCode.ACTIVITY_CLONE_SOURCE_CHANGED);
+        const content =
+          pictures.body === undefined
+            ? undefined
+            : { format: 'markdown', body: rewriteBody(pictures.body, replacements) };
         created = await tx.activity.update({
           where: { id: created.id },
-          data: { content: { format: 'markdown', body: rewriteBody(plan.body, replacements) } },
+          data: { ...copiedPictures(source, images, replacements), content },
           select: cloneCreatedAuditSelect,
         });
       }
@@ -577,8 +608,8 @@ export class ActivityLifecycleService {
             activityId: created.id,
             code: sourceSession.code,
             name: sourceSession.name,
-            startAt: sourceSession.startAt,
-            endAt: sourceSession.endAt,
+            startAt: shift(sourceSession.startAt),
+            endAt: shift(sourceSession.endAt),
             locationText: sourceSession.locationText,
             locationSupplement: sourceSession.locationSupplement,
             meetingPoint: sourceSession.meetingPoint,
@@ -587,11 +618,13 @@ export class ActivityLifecycleService {
             longitude: sourceSession.longitude,
             latitude: sourceSession.latitude,
             capacity: sourceSession.capacity,
-            checkInOpenAt: sourceSession.checkInOpenAt,
-            checkInCloseAt: sourceSession.checkInCloseAt,
-            checkOutOpenAt: sourceSession.checkOutOpenAt,
-            checkOutCloseAt: sourceSession.checkOutCloseAt,
-            preparationStartAt: sourceSession.preparationStartAt,
+            checkInOpenAt: shift(sourceSession.checkInOpenAt),
+            checkInCloseAt: shift(sourceSession.checkInCloseAt),
+            checkOutOpenAt: shift(sourceSession.checkOutOpenAt),
+            checkOutCloseAt: shift(sourceSession.checkOutCloseAt),
+            preparationStartAt: sourceSession.preparationStartAt
+              ? shift(sourceSession.preparationStartAt)
+              : null,
             locationRequired: sourceSession.locationRequired,
             radiusMeters: sourceSession.radiusMeters,
             locationPolicySourceCode: sourceSession.locationPolicySourceCode,
@@ -615,8 +648,8 @@ export class ActivityLifecycleService {
               name: position.name,
               attendanceRoleCode: position.attendanceRoleCode,
               capacity: position.capacity,
-              startAt: position.startAt,
-              endAt: position.endAt,
+              startAt: position.startAt ? shift(position.startAt) : null,
+              endAt: position.endAt ? shift(position.endAt) : null,
               genderRequirementCode: position.genderRequirementCode,
               qualificationRuleSetId: null,
               locationRequired: position.locationRequired,

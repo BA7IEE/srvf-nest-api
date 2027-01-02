@@ -174,6 +174,12 @@ export class ActivityCreationService {
             )
           ).actor;
         }
+        await this.metricAccess.assertOrdinaryCreation(
+          tx,
+          actor,
+          command.template.organizationId,
+          command.template.initiatorMemberId,
+        );
         await this.audit.logCreationCommand({
           tx,
           activityId: result.activity.id,
@@ -309,6 +315,7 @@ export class ActivityCreationService {
           select: {
             id: true,
             createdAt: true,
+            organizationId: true,
             statusCode: true,
             archivedFromStatusCode: true,
             publishedAt: true,
@@ -321,6 +328,9 @@ export class ActivityCreationService {
         if (!row.deletedAt) {
           const delegate = input.direct ? undefined : input.command.activity.initiatorMemberId;
           assertDraftVisible(row, delegate ?? actor.memberId);
+        }
+        if (input.direct) {
+          await this.metricAccess.assertOrdinaryCreation(tx, actor, row.organizationId);
         }
         return presentActivityCreation({ activity: row, mode: input.mode, replayed: true });
       }
@@ -440,6 +450,13 @@ export class ActivityCreationService {
           // Keep the first login marker through P2002. Acquire identity locks only after
           // the activity and unique receipt, so two concurrent attempts can converge.
           if (login) actor = await authorize(tx, await login.lock(tx));
+          if (direct) {
+            await this.metricAccess.assertOrdinaryCreation(
+              tx,
+              actor,
+              input.command.activity.organizationId,
+            );
+          }
           const auditBase = {
             tx,
             activityId: result.activity.id,

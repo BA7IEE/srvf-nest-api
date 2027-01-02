@@ -2,7 +2,7 @@
 // surface: Auth 登录/令牌(admin 与 app 共用)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:a6e4c396e10042985ac763cbde46db4e9e6b0baa1470a08d638331b697de7963
+// inputDigest: sha256:d2f5014944ceda738114fddb2a68300a145ecfdf035240ee61b3992be7b68b01
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理

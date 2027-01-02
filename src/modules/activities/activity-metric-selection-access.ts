@@ -62,6 +62,16 @@ export class ActivityMetricSelectionAccess {
     await this.initiation.resolveInitiator(actor, organizationId, undefined, tx);
   }
 
+  /** Final check after the activity/receipt and identity locks, including exact retries. */
+  async assertOrdinaryCreation(
+    tx: Prisma.TransactionClient,
+    actor: CurrentUserPayload,
+    organizationId: string,
+    requestedMemberId?: string,
+  ) {
+    await this.initiation.resolveOrdinaryInitiator(actor, organizationId, tx, requestedMemberId);
+  }
+
   /** Current creation authority, without turning an initial selection into a draft PUT. */
   async authorizeSimpleCreation(
     tx: Prisma.TransactionClient,
