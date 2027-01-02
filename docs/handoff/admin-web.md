@@ -20,13 +20,15 @@
 - 更新队员时省略 `gradeCode` 保持原值，显式传 `null` 清空。无效等级仍返回 `15010`，进行中的正式入队申请仍受身份保护（`28211`）。
 - 只有 APPROVED 的招新证书申报可撤回批准。待补材料时撤回返回 HTTP 409（`28057`）。撤销服务主体凭证时，路径参数 `id` 和 `credentialId` 均必填。
 
-## 活动结算一审调整贡献值
+## 活动结算审核调整贡献值
 
-`POST /api/admin/v1/attendance-settlements/:id/first-approve` 沿用原送审版的路径、五个快照字段和操作键。无需改分时省略 `contributionChanges`。有调整时逐项传 `participationIdentityId`、数值型 `recognizedContributionPoints` 和非空 `reason`（最多 500 字）。仅限到场人次，允许 0 到 999.99，最多两位小数，最多 2,000 项。重复、未变化、无有效服务日期的正分均拒绝。仅本接口接受最大 5 MiB 的未压缩 JSON 正文。
+一审通过用 `POST /api/admin/v1/attendance-settlements/:id/first-approve`。普通考勤终审通过用同路径下的 `final-approve`。两次各用自己看到的待审版本、五个快照字段和独立操作键。提交人不能自审，一审人不能终审。退回和非普通考勤终审均不接受改分。
 
-一审通过时只要改分，就会生成新送审版。用响应中的 `settlementVersionId` 和 `settlementVersion` 刷新详情。结果不明时，沿用原路径、操作键、理由和分值重试。若其他人已终审，重放会带回当前状态。退回和终审都不接受改分。提交人不能自审，一审人不能终审。
+省略 `contributionChanges` 沿用本版分值。调整时只列分值有变化的到场人次，逐项传 `participationIdentityId`、数值型 `recognizedContributionPoints` 和非空白 `reason`（最多 500 字）。分值允许 0 到 999.99，最多两位小数。显式传 0 表示核为零分，不能传空数组、空值或直接指定时长。最多 2,000 项，重复人次、分值未变化、无有效服务日期的正分均拒绝。只有一审通过接口接受最大 5 MiB 的未压缩 JSON 正文。
 
-`review-detail.results.items` 的 `submittedContributionPoints` 是送审时的原值。改过的项同时返回 `firstReviewContributionPoints` 和 `firstReviewAdjustmentReason`，未改为 null。原认定依据保留在 `adjustmentReason`，最终采用的分值仍在 `recognizedContributionPoints`。审核改分仅更新认定结果，规则评估和时长凭证沿用原来源并在新版本重新校验。
+改分会另建版本。一审改分后用新版送终审，终审改分后用核准的新版本准备入账。请用响应中的 `settlementVersionId` 和 `settlementVersion` 刷新详情。结果不明时按原路径、操作键及完整原请求重试。若终审改分后重放一审，返回原一审决定所在的版本和当前轮次状态。
+
+`review-detail.results.items` 的 `submittedContributionPoints` 是送审时的原值。只有一审改过的项才返回一审分值 `firstReviewContributionPoints` 和一审理由 `firstReviewAdjustmentReason`，一审未改则两项均为 null。原认定依据保留在 `adjustmentReason`，本版采用的分值在 `recognizedContributionPoints`。审核改分仅更新认定结果，规则评估和时长凭证沿用原来源并在新版本重新校验。
 
 发布审核的默认权限与手工指定的审核员并存。[既有库策略同步说明](../ops/activity-publish-review-positions.md)。
 

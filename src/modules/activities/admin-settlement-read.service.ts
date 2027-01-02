@@ -61,6 +61,7 @@ export class AdminSettlementReadService {
                 row,
                 rows.evidence.get(row.participationIdentityId),
                 rows.submitted.get(row.participationIdentityId),
+                rows.firstReviewed.get(row.participationIdentityId),
               ),
               timeResultState: rows.timeState,
               contributionResultState:
@@ -101,6 +102,11 @@ export class AdminSettlementReadService {
       [],
       meta,
     );
-    return { ...detail, results };
+    return {
+      ...detail,
+      isCurrentUserFirstReviewer:
+        detail.isCurrentUserFirstReviewer || rows?.priorFirstReviewerId === user.id,
+      results,
+    };
   }
 }

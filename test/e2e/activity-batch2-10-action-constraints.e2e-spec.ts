@@ -14,8 +14,10 @@ import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
 import { expectBizError } from '../helpers/biz-code.assert';
 import { httpServer } from '../helpers/http-server';
+import { memberIdentityData } from '../helpers/member-identity.fixture';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
+import { designateReviewDepartment, grantReview } from './ordinary-settlement-review.setup';
 
 // ===== 第 2 批第 ⑩ 刀:结算审核 ActionConstraint 双层闸 =====
 //
@@ -51,6 +53,7 @@ interface SubmittedFixture {
 describe('第 2 批第 ⑩ 刀 —— 结算审核 ActionConstraint 双层独立性', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let reviewDepartmentId: string;
   let reviews: SettlementReviewService;
   let organizationId: string;
   let sequence = 0;
@@ -66,6 +69,7 @@ describe('第 2 批第 ⑩ 刀 —— 结算审核 ActionConstraint 双层独立
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
+    reviewDepartmentId = await designateReviewDepartment(app);
     reviews = app.get(SettlementReviewService);
     const organization = await prisma.organization.create({
       data: { name: '第 ⑩ 刀双层闸组织', nodeTypeCode: 'activity-batch2-10-team' },
@@ -83,16 +87,29 @@ describe('第 2 批第 ⑩ 刀 —— 结算审核 ActionConstraint 双层独立
     await app.close();
   });
 
-  async function createActor(label: string): Promise<HttpActor> {
+  async function createActor(label: string, withActiveMember = false): Promise<HttpActor> {
     sequence += 1;
     const username = `b10-${label}-${sequence}`;
     const user = await createTestUser(app, { username, role: Role.SUPER_ADMIN });
+    let memberId: string | null = null;
+    if (withActiveMember) {
+      const member = await prisma.member.create({
+        data: {
+          ...memberIdentityData(label),
+          memberNo: username,
+          gradeCode: 'level-2',
+          status: 'ACTIVE',
+        },
+      });
+      memberId = member.id;
+      await prisma.user.update({ where: { id: user.id }, data: { memberId } });
+    }
     return {
       id: user.id,
       username: user.username,
       role: user.role,
       status: UserStatus.ACTIVE,
-      memberId: null,
+      memberId,
       authHeader: (await loginAs(app, username)).authHeader,
     };
   }
@@ -234,9 +251,12 @@ describe('第 2 批第 ⑩ 刀 —— 结算审核 ActionConstraint 双层独立
 
   it('入口层独立：终审 approve / return 共用 action，提交人和一审人均在调用锁后 service 前得到具名码', async () => {
     const submitter = await createActor('entry-final-submitter');
-    const firstReviewer = await createActor('entry-final-first-reviewer');
+    const firstReviewer = await createActor('entry-final-first-reviewer', true);
     const selfFixture = await createSubmittedFixture(submitter.id);
     const sameReviewerFixture = await createSubmittedFixture(submitter.id);
+    for (const fixture of [selfFixture, sameReviewerFixture]) {
+      await grantReview(app, reviewDepartmentId, fixture.activityId, firstReviewer.id, 'first');
+    }
 
     const selfPrepared = await httpReview(
       selfFixture,

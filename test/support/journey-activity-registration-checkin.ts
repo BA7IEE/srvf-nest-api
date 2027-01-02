@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { MemberStatus, Role } from '@prisma/client';
 import request from 'supertest';
+import type { AttendanceConfig } from '../../src/config/app.config';
 import type { JwtConfig } from '../../src/config/jwt.config';
 import { ActivitiesModule } from '../../src/modules/activities/activities.module';
 import { ActivityBatchWorker } from '../../src/modules/activities/activity-batch.worker';
@@ -60,7 +61,7 @@ export async function runActivityRegistrationCheckInJourney(
       data: { activityTypeCode, attendanceRoleCode: 'member', pointsBelow: options.points },
     });
   }
-  async function account(suffix: string, role: Role) {
+  async function account(suffix: string, role: Role, organizationId = organization.id) {
     const username = tag + '-' + suffix;
     const user = await createTestUser(runtime.app, { username, role });
     const member = await db.member.create({
@@ -73,16 +74,12 @@ export async function runActivityRegistrationCheckInJourney(
     });
     await db.user.update({ where: { id: user.id }, data: { memberId: member.id } });
     await db.memberOrganizationMembership.create({
-      data: { memberId: member.id, organizationId: organization.id, startedAt: at(-120) },
+      data: { memberId: member.id, organizationId, membershipType: 'PRIMARY', startedAt: at(-120) },
     });
     return username;
   }
   const owner = await account('owner', Role.SUPER_ADMIN);
   const applicant = options?.username ?? (await account('participant', Role.USER));
-  const finalReviewer = options
-    ? (await createTestUser(runtime.app, { username: tag + '-final', role: Role.SUPER_ADMIN }))
-        .username
-    : undefined;
   const server = httpServer(runtime.app);
   async function post(path: string, username: string, body: object, status = 200) {
     const { authHeader } = await loginAs(runtime.app, username);
@@ -256,7 +253,7 @@ export async function runActivityRegistrationCheckInJourney(
     const checkInCount = await db.attendancePunchEvent.count({
       where: { participationIdentity: { registrationId }, eventTypeCode: 'check_in' },
     });
-    if (options && finalReviewer) {
+    if (options) {
       freezeSystemTime(end);
       const checkedOut = await post(
         punchPath + 'check-out',
@@ -293,14 +290,59 @@ export async function runActivityRegistrationCheckInJourney(
         workflowRevision: submitted.workflowRevision,
         contentHash: submitted.contentHash,
       };
-      await post(reviewPath + '/first-approve', admin, {
-        ...reviewBody,
-        operationKey: tag + '-first',
+      // journey-direct-write: ambient — 本场两名独立审核人的在岗和分级授权前置。
+      // 发布管理员继续只做原发布步骤，不能把本场审核权限留给其他旅程。
+      const department = await db.organization.create({
+        data: { name: tag + '-reviews', nodeTypeCode: 'functional-dept', parentId: root.id },
       });
-      await post(reviewPath + '/final-approve', finalReviewer, {
-        ...reviewBody,
-        operationKey: tag + '-final',
-      });
+      const reviewer = async (stage: 'first' | 'final') => {
+        const username = await account(stage, Role.SUPER_ADMIN, department.id);
+        const user = await db.user.findUniqueOrThrow({ where: { username }, select: { id: true } });
+        const action = `settlement-${stage}-review`;
+        const code = `activity.${action}.record`;
+        const permission = await db.permission.upsert({
+          where: { code },
+          create: { code, module: 'activity', action, resourceType: 'record' },
+          update: {},
+        });
+        const roleCode = tag + '-review-' + stage;
+        await db.rbacRole.create({
+          data: {
+            code: roleCode,
+            displayName: roleCode,
+            rolePermissions: { create: { permissionId: permission.id } },
+            roleBindings: {
+              create: {
+                principalType: 'USER',
+                principalId: user.id,
+                scopeType: 'ACTIVITY',
+                scopeActivityId: activityId,
+                startedAt: at(-120),
+              },
+            },
+          },
+        });
+        return username;
+      };
+      const firstReviewer = await reviewer('first');
+      const finalReviewer = await reviewer('final');
+      const attendance = runtime.app
+        .get(ConfigService)
+        .getOrThrow<AttendanceConfig>('app.attendance');
+      const previous = attendance.reviewOrganizationId;
+      try {
+        attendance.reviewOrganizationId = department.id;
+        await post(reviewPath + '/first-approve', firstReviewer, {
+          ...reviewBody,
+          operationKey: tag + '-first',
+        });
+        await post(reviewPath + '/final-approve', finalReviewer, {
+          ...reviewBody,
+          operationKey: tag + '-final',
+        });
+      } finally {
+        attendance.reviewOrganizationId = previous;
+      }
       restoreSystemTime();
       const postingBatch = await db.ledgerPostingBatch.findFirstOrThrow({
         where: { settlementVersionId },

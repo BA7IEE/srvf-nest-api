@@ -5476,6 +5476,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minLength": 1,
         "type": "string",
       },
+      "contributionChanges": {
+        "description": "一审或普通考勤终审通过时，可逐人调整到场贡献值。省略沿用原值，调整后另建版本。",
+        "items": {
+          "$ref": "#/components/schemas/AdminSettlementContributionChangeDto",
+        },
+        "maxItems": 2000,
+        "minItems": 1,
+        "type": "array",
+      },
       "evidenceRevision": {
         "description": "审核人确认过的证据修订号",
         "minimum": 0,
@@ -5529,13 +5538,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "reason": {
-        "description": "本人的一审调整理由",
+        "description": "本人的贡献值调整理由",
         "maxLength": 500,
         "minLength": 1,
         "type": "string",
       },
       "recognizedContributionPoints": {
-        "description": "一审认定贡献值，最多两位小数",
+        "description": "核定贡献值，最多两位小数，允许零分",
         "maximum": 999.99,
         "minimum": 0,
         "type": "number",
@@ -5557,7 +5566,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "contributionChanges": {
-        "description": "仅需提交有变化的到场人员。原送审版保留，调整后另生成待终审版。",
+        "description": "一审或普通考勤终审通过时，可逐人调整到场贡献值。省略沿用原值，调整后另建版本。",
         "items": {
           "$ref": "#/components/schemas/AdminSettlementContributionChangeDto",
         },

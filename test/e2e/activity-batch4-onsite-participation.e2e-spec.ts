@@ -34,6 +34,7 @@ import { createTestUser } from '../fixtures/users.fixture';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
+import { designateReviewDepartment, grantReview } from './ordinary-settlement-review.setup';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
 const FUTURE = {
@@ -74,6 +75,7 @@ function receiptKeys(value: unknown): string[] {
 describe('activity batch4 onsite participation', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let reviewDepartmentId: string;
   let roleIds: Record<string, string>;
   let managerAuth: string;
   let unprivilegedAuth: string;
@@ -96,6 +98,7 @@ describe('activity batch4 onsite participation', () => {
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
+    reviewDepartmentId = await designateReviewDepartment(app);
     roleIds = await seedActivityResponsibilitySystemRoles(app);
     // Match the seeded owner grant needed for the real workbench read.
     const generate = await prisma.permission.upsert({
@@ -1681,6 +1684,9 @@ describe('activity batch4 onsite participation', () => {
     });
     const first = await makeReviewer('first-after-' + ++sequence);
     const final = await makeReviewer('final-after-' + ++sequence);
+    const { activityId } = submitted.settlementRun;
+    await grantReview(app, reviewDepartmentId, activityId, first.id, 'first');
+    await grantReview(app, reviewDepartmentId, activityId, final.id, 'final');
     const approve = (stage: 'first' | 'final', auth: string) =>
       request(httpServer(app))
         .post(`/api/admin/v1/attendance-settlements/${versionId}/${stage}-approve`)
@@ -2508,6 +2514,9 @@ describe('activity batch4 onsite participation', () => {
     expect(await read()).toEqual({ ...prior, replays: 1 });
   });
 
+  // 四个纸表场景共用本套专属一审员，首次使用时登录，审核权限仍按活动逐一授予。
+  let paperFirstReviewer: ReturnType<typeof makeReviewer> | undefined;
+
   async function paperReview(tag: string) {
     const {
       scenario,
@@ -2551,8 +2560,11 @@ describe('activity batch4 onsite participation', () => {
       request(httpServer(app))
         .post('/api/admin/v1/attendance-settlements/' + id + '/' + action)
         .set('Authorization', auth);
+    paperFirstReviewer ??= makeReviewer('paper-first-reviewer');
+    const first = await paperFirstReviewer;
+    await grantReview(app, reviewDepartmentId, activityId, first.id, 'first');
     const revised = (
-      await review(submitted, 'first-approve', superAuth)
+      await review(submitted, 'first-approve', first.authHeader)
         .send({
           ...(await snapshot(submitted)),
           operationKey: 'award-first-' + tag,
@@ -2565,6 +2577,7 @@ describe('activity batch4 onsite participation', () => {
         .expect(200)
     ).body.data.settlementVersionId as string;
     const final = await makeReviewer('award-final-' + tag);
+    await grantReview(app, reviewDepartmentId, activityId, final.id, 'final');
     const sendBack = async (note: string) =>
       review(revised, 'final-return', final.authHeader).send({
         ...(await snapshot(revised)),
@@ -2593,6 +2606,7 @@ describe('activity batch4 onsite participation', () => {
       submitted,
       snapshot,
       review,
+      first,
       revised,
       sendBack,
       history,
@@ -2611,6 +2625,7 @@ describe('activity batch4 onsite participation', () => {
       submitted,
       snapshot,
       review,
+      first,
       revised,
       sendBack,
       history,
@@ -2698,7 +2713,7 @@ describe('activity batch4 onsite participation', () => {
       expect(row.adjustmentReason).toBe(i < 2 ? '一审核定' : '复核纸表');
     }
     expect((await before()).intents).toBe(returned.intents + 1);
-    await review(sent.settlementVersionId, 'first-return', superAuth)
+    await review(sent.settlementVersionId, 'first-return', first.authHeader)
       .send({
         ...(await snapshot(sent.settlementVersionId)),
         operationKey: 'direct-next-return',
@@ -3024,6 +3039,7 @@ describe('activity batch4 onsite participation', () => {
         },
       });
     const reviewer = await makeReviewer('unlock-reviewer');
+    await grantReview(app, reviewDepartmentId, scenario.activityId, reviewer.id, 'first');
     const url = (versionId: string) => '/api/admin/v1/attendance-settlements/' + versionId;
     const original = await snapshot(id);
     await request(httpServer(app))
@@ -3116,6 +3132,7 @@ describe('activity batch4 onsite participation', () => {
     expect(revised).not.toBe(current);
     expectBizError(await unlock(freshSeal), ATTENDANCE_MESSAGES.frozen);
     const final = await makeReviewer('unlock-final');
+    await grantReview(app, reviewDepartmentId, scenario.activityId, final.id, 'final');
     const finalCommand = { ...(await snapshot(revised)), operationKey: 'unlock-final-approve' };
     const approve = (auth: string) =>
       request(httpServer(app))
@@ -4155,6 +4172,7 @@ describe('activity batch4 onsite participation', () => {
     ).body.data.settlementVersionId as string;
     const prior = await prisma.attendanceSettlementVersion.findUniqueOrThrow({ where: { id } });
     const reviewer = await makeReviewer('no-day-first');
+    await grantReview(app, reviewDepartmentId, scenario.activityId, reviewer.id, 'first');
     expectBizError(
       await request(httpServer(app))
         .post('/api/admin/v1/attendance-settlements/' + id + '/first-approve')

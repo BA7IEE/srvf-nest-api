@@ -3,10 +3,13 @@ import { toMemberLabelFields } from '../../common/identity/member-label.util';
 import type { SettlementReviewResultRow } from './settlement-review-query.service';
 import type { AdminSettlementFrozenResultDto } from './dto/admin/admin-settlement-read.dto';
 
+type Award = Pick<SettlementReviewResultRow, 'recognizedContributionPoints' | 'adjustmentReason'>;
+
 export function presentSettlementReviewResult(
   row: SettlementReviewResultRow,
   evidence?: ReviewEvidence,
-  original?: Pick<SettlementReviewResultRow, 'recognizedContributionPoints' | 'adjustmentReason'>,
+  original?: Award,
+  firstReviewed?: Award,
 ): Omit<
   AdminSettlementFrozenResultDto,
   | 'timeResultState'
@@ -16,11 +19,12 @@ export function presentSettlementReviewResult(
   | 'nativeRecognizedContributionPoints'
 > {
   const basis = original ?? row;
-  const changed = !basis.recognizedContributionPoints.eq(row.recognizedContributionPoints);
+  const first = firstReviewed ?? row;
+  const changed = !basis.recognizedContributionPoints.eq(first.recognizedContributionPoints);
   return {
     submittedContributionPoints: basis.recognizedContributionPoints.toFixed(2),
-    firstReviewContributionPoints: changed ? row.recognizedContributionPoints.toFixed(2) : null,
-    firstReviewAdjustmentReason: changed ? row.adjustmentReason : null,
+    firstReviewContributionPoints: changed ? first.recognizedContributionPoints.toFixed(2) : null,
+    firstReviewAdjustmentReason: changed ? first.adjustmentReason : null,
     id: row.id,
     participationIdentityId: row.participationIdentityId,
     revision: row.revision,
