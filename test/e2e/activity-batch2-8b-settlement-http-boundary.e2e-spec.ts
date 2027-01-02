@@ -11,6 +11,7 @@ import { expectBizError } from '../helpers/biz-code.assert';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
+import { designateReviewDepartment, grantReview } from './ordinary-settlement-review.setup';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
 // ===== 第 2 批第 ⑧b 刀:HTTP 判权与三方隔离 =====
@@ -41,6 +42,7 @@ interface SubmittedFixture {
 describe('第 2 批第 ⑧b 刀 —— 结算 HTTP 判权与人员隔离', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let reviewDepartmentId: string;
   let organizationId: string;
   let sequence = 0;
 
@@ -53,6 +55,7 @@ describe('第 2 批第 ⑧b 刀 —— 结算 HTTP 判权与人员隔离', () =>
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
+    reviewDepartmentId = await designateReviewDepartment(app);
     const organization = await prisma.organization.create({
       data: { name: '第 ⑧b 刀 HTTP 边界组织', nodeTypeCode: 'activity-batch2-8b-http-team' },
       select: { id: true },
@@ -191,8 +194,8 @@ describe('第 2 批第 ⑧b 刀 —— 结算 HTTP 判权与人员隔离', () =>
 
   it('提交人 / 一审人 / 终审人三方分离在 Admin HTTP 动作上均由锁后复判挡住', async () => {
     const submitter = await createActor('submitter', Role.SUPER_ADMIN);
-    const firstReviewer = await createActor('first-reviewer', Role.SUPER_ADMIN);
-    const finalReviewer = await createActor('final-reviewer', Role.SUPER_ADMIN);
+    const firstReviewer = await createActor('first-reviewer', Role.SUPER_ADMIN, true);
+    const finalReviewer = await createActor('final-reviewer', Role.SUPER_ADMIN, true);
     const fixture = await createSubmittedFixture(submitter.id);
 
     const selfFirst = await request(httpServer(app))
@@ -201,6 +204,8 @@ describe('第 2 批第 ⑧b 刀 —— 结算 HTTP 判权与人员隔离', () =>
       .send({ operationKey: 'self-first-review', ...fixture.expectation });
     expectBizError(selfFirst, BizCode.SETTLEMENT_SELF_FIRST_REVIEW_FORBIDDEN);
 
+    await grantReview(app, reviewDepartmentId, fixture.activityId, firstReviewer.id, 'first');
+    await grantReview(app, reviewDepartmentId, fixture.activityId, finalReviewer.id, 'final');
     const firstApproved = await request(httpServer(app))
       .post(`/api/admin/v1/attendance-settlements/${fixture.settlementVersionId}/first-approve`)
       .set('Authorization', firstReviewer.authHeader)
@@ -211,6 +216,15 @@ describe('第 2 批第 ⑧b 刀 —— 结算 HTTP 判权与人员隔离', () =>
       actionCode: 'approve',
       runStatusAfter: 'pending_final_review',
     });
+    const firstAudit = await prisma.auditLog.findFirstOrThrow({
+      where: {
+        resourceId: fixture.activityId,
+        actorUserId: firstReviewer.id,
+        event: 'activity.publish',
+        context: { path: ['extra', 'operation'], equals: 'settlement-first-review' },
+      },
+    });
+    expect(firstAudit.actorRoleSnap).toBe(Role.SUPER_ADMIN);
 
     const selfFinal = await request(httpServer(app))
       .post(`/api/admin/v1/attendance-settlements/${fixture.settlementVersionId}/final-approve`)

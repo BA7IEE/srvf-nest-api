@@ -143,7 +143,7 @@ export class AdminAttendanceSettlementsController {
       params.id,
       'first',
       'approve',
-      { ...this.toApprovalCommand(dto), contributionChanges: dto.contributionChanges },
+      this.toApprovalCommand(dto),
       user,
       this.auditMeta(req),
     );
@@ -287,6 +287,9 @@ export class AdminAttendanceSettlementsController {
         contentHash: dto.contentHash,
       },
       ...(dto.note === undefined ? {} : { note: dto.note }),
+      ...(dto.contributionChanges === undefined
+        ? {}
+        : { contributionChanges: dto.contributionChanges }),
     };
   }
 

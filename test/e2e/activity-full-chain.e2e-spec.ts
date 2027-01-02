@@ -23,6 +23,7 @@ import { createTestUser } from '../fixtures/users.fixture';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
+import { designateReviewDepartment, enrollReviewer } from './ordinary-settlement-review.setup';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
 // ===== 活动全链路贯通 e2e —— 验证刀,零 src 改动 =====
@@ -109,6 +110,7 @@ interface StationRecord {
 describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let reviewDepartmentId: string;
   let worker: ActivityBatchWorker;
   let committer: LedgerReadyBatchCommitter;
 
@@ -135,6 +137,7 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
+    reviewDepartmentId = await designateReviewDepartment(app);
     worker = app.get(ActivityBatchWorker);
     // 非严格解析会取到同类型的另一个实例(屏障打在没人用的对象上,每步都"成功")。
     committer = app.select(ActivitiesModule).get(LedgerReadyBatchCommitter, { strict: true });
@@ -194,6 +197,8 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
     firstReviewerUsername = firstReviewer.username;
     const finalReviewer = await createAccount('final-reviewer', Role.USER);
     finalReviewerUsername = finalReviewer.username;
+    await enrollReviewer(app, reviewDepartmentId, firstReviewer.userId);
+    await enrollReviewer(app, reviewDepartmentId, finalReviewer.userId);
 
     // 链路外前置⑤ RBAC
     // 负责人自己也要三枚 rbac-global 结算动作码 —— 活动责任(scoped)不覆盖它们。

@@ -10,9 +10,14 @@ import { BizException } from '../../common/exceptions/biz.exception';
 export async function readSettlementFirstReviewerUserId(
   tx: Pick<Prisma.TransactionClient, 'settlementReviewAction'>,
   settlementVersionId: string,
+  approvedOnly = false,
 ): Promise<string | null> {
   const first = await tx.settlementReviewAction.findFirst({
-    where: { settlementVersionId, stageCode: 'first' },
+    where: {
+      settlementVersionId,
+      stageCode: 'first',
+      ...(approvedOnly ? { actionCode: 'approve' } : {}),
+    },
     orderBy: { actedAt: 'asc' },
     select: { actorUserId: true },
   });
@@ -43,15 +48,32 @@ export type SettlementReviewResultRow = Prisma.ParticipantSettlementResultRevisi
   select: typeof resultSelect;
 }>;
 
+const reviewVersion = {
+  id: true,
+  statusCode: true,
+  settlementRunId: true,
+  version: true,
+  submittedAt: true,
+  createdByUserId: true,
+  evidenceSealId: true,
+  operationKey: true,
+} as const satisfies Prisma.AttendanceSettlementVersionSelect;
+
 const versionSourceSelect = {
+  ...reviewVersion,
   priorVersion: {
-    select: { id: true, statusCode: true, settlementRunId: true, submittedAt: true },
+    select: {
+      ...reviewVersion,
+      priorVersion: { select: reviewVersion },
+      reviewActions: {
+        where: { stageCode: 'first', actionCode: 'approve' },
+        select: { actorUserId: true },
+        take: 1,
+      },
+    },
   },
   evidenceRevision: true,
-  submittedAt: true,
   createdAt: true,
-  id: true,
-  settlementRunId: true,
   contributionRegimeCode: true,
   settlementTimeRevisions: {
     where: { kindCode: 'submitted' },
@@ -77,6 +99,21 @@ const versionSourceSelect = {
 type VersionSource = Prisma.AttendanceSettlementVersionGetPayload<{
   select: typeof versionSourceSelect;
 }>;
+type ReviewVersion = Prisma.AttendanceSettlementVersionGetPayload<{ select: typeof reviewVersion }>;
+
+// 审核改分的版本没有送审操作号。撤回重送有自己的操作号，不得把撤回版当作送审原值。
+function revises(source: ReviewVersion, prior: ReviewVersion | null): prior is ReviewVersion {
+  return (
+    source.operationKey === null &&
+    prior?.statusCode === 'voided' &&
+    prior.submittedAt !== null &&
+    prior.settlementRunId === source.settlementRunId &&
+    prior.createdByUserId === source.createdByUserId &&
+    prior.evidenceSealId === source.evidenceSealId &&
+    prior.version + 1 === source.version
+  );
+}
+
 type TimeBucket = {
   participationIdentityId: string;
   categoryCode: string;
@@ -108,25 +145,35 @@ export class SettlementReviewQueryService {
       }),
     ]);
     const identities = items.map((item) => item.participationIdentityId);
-    // A returned/re-submitted or corrected version is not a first-review amendment.
+    // 终审改分时，一审决定仍在前一版。最多再向前取一次原送审值，按本页身份批量读。
     const prior = version.priorVersion;
-    const revised =
-      prior?.statusCode === 'voided' &&
-      prior.submittedAt !== null &&
-      prior.settlementRunId === version.settlementRunId &&
-      version.correctionApplied.length === 0;
-    const submitted = revised
+    const revised = version.correctionApplied.length === 0 && revises(version, prior);
+    const first = revised && prior.reviewActions.length ? prior : null;
+    const original = first && revises(first, first.priorVersion) ? first.priorVersion : prior;
+    const sources = revised && original ? [original.id] : [];
+    if (first && first.id !== original?.id) sources.push(first.id);
+    const history = sources.length
       ? await this.prisma.participantSettlementResultRevision.findMany({
-          where: { settlementVersionId: prior.id, participationIdentityId: { in: identities } },
+          where: {
+            settlementVersionId: { in: sources },
+            participationIdentityId: { in: identities },
+          },
           select: {
+            settlementVersionId: true,
             participationIdentityId: true,
             recognizedContributionPoints: true,
             adjustmentReason: true,
           },
         })
       : [];
-    if (revised && submitted.length !== items.length)
+    if (history.length !== sources.length * items.length)
       throw new BizException(BizCode.SETTLEMENT_REVIEW_CONTENT_HASH_CHANGED);
+    const pointsByIdentity = (id?: string) =>
+      new Map(
+        history
+          .filter((row) => row.settlementVersionId === id)
+          .map((row) => [row.participationIdentityId, row]),
+      );
     const evidence = await reviewEvidence(this.prisma, identities, version);
     const contribution = version.settlementContributionRevisions[0];
     const time = await this.readFrozenTime(version, identities);
@@ -142,7 +189,9 @@ export class SettlementReviewQueryService {
       : [];
     return {
       items,
-      submitted: new Map(submitted.map((row) => [row.participationIdentityId, row])),
+      submitted: pointsByIdentity(original?.id),
+      firstReviewed: pointsByIdentity(first?.id),
+      priorFirstReviewerId: first?.reviewActions[0].actorUserId,
       evidence,
       total,
       page: page.page,

@@ -17,7 +17,7 @@ import {
   presentContributionProof,
   type ContributionProofSummary,
 } from './activity-contribution-settlement-presenter';
-import { Prisma } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { toMemberLabelFields } from '../../common/identity/member-label.util';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -31,6 +31,7 @@ import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
 import { AppIdentityResolver } from '../users/app-identity.resolver';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
+import { assertAttendanceReviewerInTx } from './attendance-review-eligibility';
 import { ParticipationTimeTruthQueryService } from './participation-time-truth-query.service';
 import { ActivityClosureService } from './activity-closure.service';
 import { SettlementDraftDispatchService } from './settlement-draft-dispatch.service';
@@ -1473,11 +1474,21 @@ export class ActivitySettlementHttpService {
       expectation: command.expectation,
       expectedSettlementVersionId: settlementVersionId,
     };
-    const reauthorizeInTx = async (tx: Prisma.TransactionClient) => {
+    const reauthorizeInTx = async (tx: Prisma.TransactionClient, ordinary: boolean) => {
       const actor = await loadActiveUserIdentityInTx(tx, currentUser.id);
       if (!actor) throw new BizException(BizCode.UNAUTHORIZED);
+      if (ordinary) {
+        if (actor.memberId !== currentUser.memberId) throw new BizException(BizCode.RBAC_FORBIDDEN);
+        await assertAttendanceReviewerInTx(
+          tx,
+          actor,
+          this.config?.get<string | null>('app.attendance.reviewOrganizationId'),
+        );
+      }
+      // 普通两审只认本人实际授权。按同一账号、队员和版本判权，去掉超管自动放行，
+      // 保留组织、单场及单版本的原始范围判定。审核记录与审计仍使用真实身份。
       await this.assertCanSettlementReview(
-        actor,
+        ordinary && actor.role === Role.SUPER_ADMIN ? { ...actor, role: Role.USER } : actor,
         stageCode === 'first'
           ? ACTIVITY_SETTLEMENT_ACTION.firstReview
           : ACTIVITY_SETTLEMENT_ACTION.finalReview,

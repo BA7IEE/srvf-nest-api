@@ -5,6 +5,8 @@ import request from 'supertest';
 import type { AppSettlementDraftConfirmationDto } from '../../src/modules/activities/dto/app/app-settlement-workbench.dto';
 import { ordinaryWithdrawalQuery } from '../../src/modules/activities/settlement-withdrawal';
 import { SettlementReviewAuditRecorder } from '../../src/modules/activities/settlement-review-audit-recorder';
+import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
+import { LedgerReadyBatchCommitter } from '../../src/modules/activities/ledger-ready-batch-committer.service';
 import { SettlementSubmitAuditRecorder } from '../../src/modules/activities/settlement-submit-audit-recorder';
 import { SettlementSubmitService } from '../../src/modules/activities/settlement-submit.service';
 import { PrismaService } from '../../src/database/prisma.service';
@@ -15,6 +17,11 @@ import { resetDb } from '../setup/reset-db';
 import { ActivityResponsibilityGrantProjector } from '../../src/modules/activities/activity-responsibility-grant-projector';
 import { waitFor } from '../helpers/wait-for';
 import { createTestApp } from '../setup/test-app';
+import {
+  designateReviewDepartment,
+  enrollReviewer,
+  grantReview,
+} from './ordinary-settlement-review.setup';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 
@@ -84,6 +91,7 @@ function observeSettlementVersionWrites(
 describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let reviewDepartmentId: string;
   let organizationId: string;
   let actorAuthHeader: string;
   let actorUserId: string;
@@ -99,6 +107,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
+    reviewDepartmentId = await designateReviewDepartment(app);
 
     const organization = await prisma.organization.create({
       data: { name: '第 ⑨a 刀结算工作台组织', nodeTypeCode: 'activity-batch2-9a-team' },
@@ -1302,7 +1311,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     },
   );
 
-  const reviewerAuth = async (label: string) => {
+  const reviewerAuth = async (label: string, activityId: string, stage: 'first' | 'final') => {
     const reviewer = await createTestUser(app, {
       username: label,
       role: Role.SUPER_ADMIN,
@@ -1316,6 +1325,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       },
     });
     await prisma.user.update({ where: { id: reviewer.id }, data: { memberId: member.id } });
+    await grantReview(app, reviewDepartmentId, activityId, reviewer.id, stage);
     const reviewAuth = (await loginAs(app, reviewer.username)).authHeader;
     return reviewAuth;
   };
@@ -1703,7 +1713,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       const { activityId } = fixture;
       await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
       await appointSubmitter(activityId);
-      const reviewAuth = await reviewerAuth('withdraw-' + order);
+      const reviewAuth = await reviewerAuth('withdraw-' + order, activityId, 'first');
       const state = async () => ({
         ...(await hoursWriteState(fixture)),
         run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
@@ -1942,13 +1952,378 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     },
   );
 
+  async function pointsReviewer(label: string, canFirstReview: boolean) {
+    const user = await createTestUser(app, { username: label });
+    const member = await prisma.member.create({
+      data: {
+        memberNo: label,
+        ...memberIdentityData('考勤核分员'),
+        gradeCode: 'level-2',
+        status: MemberStatus.ACTIVE,
+      },
+    });
+    await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+    await enrollReviewer(app, reviewDepartmentId, user.id);
+    const codes = ['attendance.read.sheet', 'activity.settlement-final-review.record'];
+    if (canFirstReview) codes.push('activity.settlement-first-review.record');
+    const role = await prisma.rbacRole.create({ data: { code: label, displayName: label } });
+    for (const code of codes) {
+      const [resourceType, action] = code.split('.');
+      const permission = await prisma.permission.upsert({
+        where: { code },
+        create: { code, module: resourceType, action, resourceType },
+        update: {},
+      });
+      await prisma.rolePermission.create({
+        data: { roleId: role.id, permissionId: permission.id },
+      });
+    }
+    const binding = await prisma.roleBinding.create({
+      data: { principalType: 'USER', principalId: user.id, roleId: role.id, scopeType: 'GLOBAL' },
+    });
+    return {
+      id: user.id,
+      auth: (await loginAs(app, label)).authHeader,
+      allow: (active: boolean) =>
+        prisma.roleBinding.update({
+          where: { id: binding.id },
+          data: { status: active ? 'ACTIVE' : 'SUSPENDED' },
+        }),
+    };
+  }
+
+  it.each([0, undefined])(
+    '普通跨夜核分，21 点到次日 02 点，参考 2 分、一审 3 分、终审 %s，按终版入账一次',
+    async (points) => {
+      const label = points === 0 ? 'night-zero' : 'night-keep';
+      const fixture = await createSettlementFixture({
+        overnight: true,
+        widePunchWindow: true,
+        participants: [1, 2].map((i) => ({
+          sessionKey: 's1',
+          resultCode: 'present',
+          memberNo: label + '-' + i,
+          realName: '跨夜队员' + i,
+        })),
+      });
+      const { activityId, participants } = fixture;
+      const [target, neighbor] = participants;
+      const { activityTypeCode } = await prisma.activity.findUniqueOrThrow({
+        where: { id: activityId },
+      });
+      await prisma.contributionRule.create({
+        data: { activityTypeCode, attendanceRoleCode: 'member', pointsBelow: 2, status: 'ACTIVE' },
+      });
+      await appointSubmitter(activityId);
+      // UTC 13:00–18:00 is 21:00–02:00 in Beijing. Generate from punches, never send hours.
+      await addHoursEvidence(fixture, [['13:00:00', '18:00:00']]);
+      await addHoursEvidence(fixture, [['11:00:00', '15:00:00']], 1);
+      const original = await hoursWriteState(fixture);
+      const first = await pointsReviewer(label + '-first', true);
+      const final = await pointsReviewer(label + '-final', false);
+      const draft = await request(httpServer(app))
+        .post('/api/app/v1/my/managed-activities/' + activityId + '/settlement/generate')
+        .set('Authorization', actorAuthHeader)
+        .send({ operationKey: label + '-generate' })
+        .expect(200);
+      const submitted = await submitForWithdrawal(
+        { ...fixture, draftVersion: draft.body.data.settlementVersion as number },
+        label + '-submit',
+      ).expect(200);
+      const initialId = submitted.body.data.settlementVersionId as string;
+      const admin = '/api/admin/v1/attendance-settlements/';
+      const review = (id: string, stage: string, auth: string, body: object) =>
+        request(httpServer(app))
+          .post(admin + id + '/' + stage + '-approve')
+          .set('Authorization', auth)
+          .send(body);
+      const read = async (id: string) =>
+        prisma.participantSettlementResultRevision.findMany({
+          where: { settlementVersionId: id },
+          orderBy: { participationIdentityId: 'asc' },
+        });
+      const initial = await read(initialId);
+      const value = (rows: typeof initial, identityId: string) => {
+        const row = rows.find((r) => r.participationIdentityId === identityId)!;
+        return [
+          row.recognizedServiceHours.toFixed(2),
+          row.calculatedContributionPoints.toFixed(2),
+          row.recognizedContributionPoints.toFixed(2),
+          row.adjustmentReason,
+        ];
+      };
+      expect(value(initial, target.identityId)).toEqual(['5.00', '2.00', '2.00', null]);
+      expect(value(initial, neighbor.identityId)).toEqual(['4.00', '2.00', '2.00', null]);
+      const change = (recognizedContributionPoints: number, reason: string) => ({
+        participationIdentityId: target.identityId,
+        recognizedContributionPoints,
+        reason,
+      });
+      const firstBody = {
+        ...(await withdrawalSnapshot(initialId)),
+        operationKey: label + '-approve-first',
+        contributionChanges: [change(3, '一审核三')],
+      };
+      await review(initialId, 'first', final.auth, firstBody).expect(403);
+      const approved = await review(initialId, 'first', first.auth, firstBody).expect(200);
+      const firstId = approved.body.data.settlementVersionId as string;
+      expect(firstId).not.toBe(initialId);
+      const reviewed = await read(firstId);
+      expect(value(reviewed, target.identityId)).toEqual(['5.00', '2.00', '3.00', '一审核三']);
+      const snapshot = await withdrawalSnapshot(firstId);
+      const finalBody = {
+        ...snapshot,
+        operationKey: label + '-approve-final',
+        ...(points === undefined ? {} : { contributionChanges: [change(points, '终审核零')] }),
+      };
+      const approve = (extra: object = {}, auth = final.auth) =>
+        review(firstId, 'final', auth, { ...finalBody, ...extra });
+      const state = async () => ({
+        run: await prisma.attendanceSettlementRun.findUniqueOrThrow({ where: { activityId } }),
+        versions: await prisma.attendanceSettlementVersion.count({
+          where: { settlementRun: { activityId } },
+        }),
+        votes: await prisma.settlementReviewAction.count({
+          where: { settlementVersion: { settlementRun: { activityId } } },
+        }),
+        batches: await prisma.ledgerPostingBatch.count({
+          where: { settlementRun: { activityId } },
+        }),
+        entries: await prisma.participationLedgerEntry.count({ where: { activityId } }),
+      });
+      const before = await state();
+      expect(before).toMatchObject({
+        run: { statusCode: 'pending_final_review' },
+        votes: 1,
+        batches: 0,
+        entries: 0,
+      });
+      if (points === 0) {
+        expect((await approve({}, actorAuthHeader)).body.code).toBe(
+          BizCode.SETTLEMENT_SELF_FINAL_REVIEW_FORBIDDEN.code,
+        );
+        expect((await approve({}, first.auth)).body.code).toBe(
+          BizCode.SETTLEMENT_SAME_REVIEWER_FORBIDDEN.code,
+        );
+        expect((await approve({ contentHash: firstBody.contentHash })).body.code).toBe(
+          BizCode.SETTLEMENT_REVIEW_CONTENT_HASH_CHANGED.code,
+        );
+        expect((await review(initialId, 'final', final.auth, finalBody)).body.code).toBe(
+          BizCode.SETTLEMENT_REVIEW_EXPECTED_VERSION_MISMATCH.code,
+        );
+        await approve({ contributionChanges: [change(0, '  ')] }).expect(400);
+        await approve({ recognizedServiceHours: 8 }).expect(400);
+        await approve({
+          contributionChanges: [{ ...change(0, '改时长'), recognizedServiceHours: 4 }],
+        }).expect(400);
+        await final.allow(false);
+        await approve().expect(403);
+        await final.allow(true);
+        expect(await state()).toEqual(before);
+      }
+
+      const result = await approve();
+      if (result.status !== 200) {
+        expect(await state()).toEqual(before);
+        expect(await read(firstId)).toEqual(reviewed);
+      }
+      expect({ status: result.status, code: result.body.code }).toEqual({ status: 200, code: 0 });
+      const id = result.body.data.settlementVersionId as string;
+      const batch = result.body.data.ledgerPostingBatchId as string;
+      expect(result.body.data).toMatchObject({
+        stageCode: 'final',
+        versionStatusAfter: 'approved',
+        runStatusAfter: 'posting',
+        ledgerPostingBatchStatus: 'preparing',
+        replayed: false,
+      });
+      const effective = await read(id);
+      expect(value(effective, target.identityId)).toEqual([
+        '5.00',
+        '2.00',
+        points === 0 ? '0.00' : '3.00',
+        points === 0 ? '终审核零' : '一审核三',
+      ]);
+      expect(value(effective, neighbor.identityId)).toEqual(value(initial, neighbor.identityId));
+      expect(await read(initialId)).toEqual(initial);
+      expect(await read(firstId)).toEqual(reviewed);
+      const version = await prisma.attendanceSettlementVersion.findUniqueOrThrow({ where: { id } });
+      expect(version).toMatchObject({ statusCode: 'approved', createdByUserId: actorUserId });
+      expect(await state()).toMatchObject({
+        run: { statusCode: 'posting', currentSubmittedVersion: version.version },
+        versions: before.versions + (points === 0 ? 1 : 0),
+        votes: 2,
+        batches: 1,
+        entries: 0,
+      });
+      if (points === 0) {
+        expect(id).not.toBe(firstId);
+        expect(version.priorVersionId).toBe(firstId);
+        expect(version.contentHash).not.toBe(snapshot.contentHash);
+        const audit = await prisma.auditLog.findFirstOrThrow({
+          where: {
+            resourceId: activityId,
+            actorUserId: final.id,
+            event: 'activity.publish',
+            context: { path: ['extra', 'originalSettlementVersionId'], equals: firstId },
+          },
+        });
+        expect(audit.context).toMatchObject({
+          extra: {
+            operation: 'settlement-final-review',
+            settlementVersionId: id,
+            firstReviewerUserId: first.id,
+            originalContentHash: snapshot.contentHash,
+            contentHash: version.contentHash,
+            replayed: false,
+            contributionChanges: [
+              {
+                participationIdentityId: target.identityId,
+                calculated: '2.00',
+                before: '3.00',
+                after: '0.00',
+                originalAdjustmentReason: '一审核三',
+                reason: '终审核零',
+              },
+            ],
+          },
+        });
+        await final.allow(false);
+        await approve().expect(403);
+        await final.allow(true);
+        expect((await approve({ contributionChanges: [change(0, '理由已变')] })).body.code).toBe(
+          BizCode.SETTLEMENT_REVIEW_OPERATION_KEY_CONFLICT.code,
+        );
+      } else expect(id).toBe(firstId);
+      const detail = await request(httpServer(app))
+        .get(admin + id + '/review-detail')
+        .set('Authorization', first.auth)
+        .expect(200);
+      expect(detail.body.data).toMatchObject({
+        isCurrentUserFirstReviewer: true,
+        results: {
+          items: expect.arrayContaining([
+            expect.objectContaining({
+              participationIdentityId: target.identityId,
+              submittedContributionPoints: '2.00',
+              firstReviewContributionPoints: '3.00',
+              firstReviewAdjustmentReason: '一审核三',
+              recognizedContributionPoints: points === 0 ? '0.00' : '3.00',
+              recognizedServiceHours: '5.00',
+            }),
+          ]),
+        },
+      });
+      const replay = async () => {
+        const res = await approve().expect(200);
+        expect(res.body.data).toMatchObject({
+          replayed: true,
+          reviewActionId: result.body.data.reviewActionId,
+          settlementVersionId: id,
+          ledgerPostingBatchId: batch,
+        });
+      };
+      await replay();
+      const firstReplay = await review(initialId, 'first', first.auth, firstBody).expect(200);
+      expect(firstReplay.body.data).toMatchObject({
+        settlementVersionId: firstId,
+        reviewActionId: approved.body.data.reviewActionId,
+        replayed: true,
+        runStatusAfter: 'posting',
+      });
+      await review(initialId, 'first', first.auth, {
+        ...firstBody,
+        operationKey: label + '-stale-first',
+      }).expect(409);
+      const preparation = app.get(LedgerPreparationService);
+      const job = await preparation.ensurePrepareJob(batch);
+      for (const item of await prisma.activityBatchJobItem.findMany({
+        where: { jobId: job.jobId },
+      }))
+        await preparation.prepareChunk(job.jobId, item.id);
+      expect(await preparation.finalize(job.jobId)).toMatchObject({ batchStatus: 'ready' });
+      const committer = app.get(LedgerReadyBatchCommitter);
+      expect(await committer.commitReadyBatch(batch)).toMatchObject({ replayed: false });
+      const postedRows = async () => {
+        const posting = await prisma.ledgerPostingBatch.findUniqueOrThrow({
+          where: { id: batch },
+          select: {
+            statusCode: true,
+            settlementVersionId: true,
+            settlementRun: { select: { activityId: true } },
+          },
+        });
+        expect(posting).toEqual({
+          statusCode: 'committed',
+          settlementVersionId: id,
+          settlementRun: { activityId },
+        });
+        const rows = await prisma.participationLedgerEntry.findMany({
+          where: { OR: [{ activityId }, { postingBatchId: batch }] },
+          orderBy: { id: 'asc' },
+        });
+        for (const person of participants) {
+          expect(rows.some((row) => row.participationIdentityId === person.identityId)).toBe(true);
+        }
+        for (const row of rows) {
+          const person = participants.find((p) => p.identityId === row.participationIdentityId);
+          const voted = effective.find(
+            (r) => r.participationIdentityId === row.participationIdentityId,
+          );
+          expect(person).toBeDefined();
+          expect(voted).toBeDefined();
+          expect(row).toMatchObject({
+            activityId,
+            postingBatchId: batch,
+            memberId: person?.memberId,
+            resultRevisionId: voted?.id,
+          });
+        }
+        const history = await read(firstId);
+        expect(history.map((r) => [r.id, r.participationIdentityId, r.revision])).toEqual(
+          reviewed.map((r) => [r.id, r.participationIdentityId, r.revision]),
+        );
+        for (const person of participants) {
+          expect(value(history, person.identityId)).toEqual(value(reviewed, person.identityId));
+        }
+        return rows;
+      };
+      const posted = await postedRows();
+      expect(await committer.commitReadyBatch(batch)).toMatchObject({ replayed: true });
+      expect(await postedRows()).toEqual(posted);
+      await replay();
+      expect(await postedRows()).toEqual(posted);
+      expect(await state()).toMatchObject({
+        run: { statusCode: 'posted', currentPostedVersion: version.version },
+        votes: 2,
+        batches: 1,
+      });
+      const entries = await prisma.participationLedgerEntry.findMany({ where: { activityId } });
+      for (const person of participants) {
+        const rows = entries.filter((row) => row.participationIdentityId === person.identityId);
+        const voted = effective.find((row) => row.participationIdentityId === person.identityId)!;
+        expect(rows.length).toBeGreaterThan(0);
+        expect(
+          rows.every((row) => row.resultRevisionId === voted.id && row.postingBatchId === batch),
+        ).toBe(true);
+        const total = (
+          key: 'serviceHoursDelta' | 'recognizedPointsDelta' | 'creditedPointsDelta',
+        ) => rows.reduce((sum, row) => sum.plus(row[key]), new Prisma.Decimal(0));
+        expect(total('serviceHoursDelta').eq(voted.recognizedServiceHours)).toBe(true);
+        expect(total('recognizedPointsDelta').eq(voted.recognizedContributionPoints)).toBe(true);
+        expect(total('creditedPointsDelta').eq(voted.recognizedContributionPoints)).toBe(true);
+      }
+      expect((await hoursWriteState(fixture)).events).toEqual(original.events);
+    },
+  );
+
   it('核零终退后只认本轮原因，撤回再送保留核分来源和原单，三人分离', async () => {
     const fixture = await createSettlementFixture();
     const { activityId, draftVersion, evidenceSealId } = fixture;
     await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
     await appointSubmitter(activityId);
-    const first = await reviewerAuth('withdraw-zero-first');
-    const final = await reviewerAuth('withdraw-zero-final');
+    const first = await reviewerAuth('withdraw-zero-first', activityId, 'first');
+    const final = await reviewerAuth('withdraw-zero-final', activityId, 'final');
     const base = '/api/app/v1/my/managed-activities/' + activityId + '/settlement';
     const read = async (id: string, confirm = false) =>
       (
@@ -2272,6 +2647,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       },
     });
     await prisma.user.update({ where: { id: reviewer.id }, data: { memberId: member.id } });
+    await grantReview(app, reviewDepartmentId, activityId, reviewer.id, 'first');
     const reviewAuth = (await loginAs(app, reviewer.username)).authHeader;
     const send = (returned: string | null, operationKey: string) =>
       request(httpServer(app))
