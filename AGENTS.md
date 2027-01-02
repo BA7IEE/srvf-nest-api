@@ -23,6 +23,7 @@
 
 ## 工具入口
 
+- **推送前必跑** `bash scripts/prepush-check.sh`：一键串联权限清单摘要（`pnpm docs:authz && pnpm docs:authz:check`）、权限说明绑定（`pnpm exec tsx scripts/check-permission-surface-binding.ts`）、验收索引核对（`activity-business-overhaul-acceptance.spec.ts`）、类型检查（`pnpm typecheck`）、格式检查（Prettier 全仓 `--check`、改动 TS 的 ESLint、`git diff --check`）。任一步失败即停；它不替代受影响模块的定向测试与 GitHub CI 冷 lint、E2E。
 - 接口变化跑 `pnpm agent:check:api`。核对三仓生成物用 `pnpm contract:report ../SRVFApp ../srvf-admin-web`。按提交联调时在开始和结束做[组合核对](docs/process.md#三仓组合核对)，换版后重验受影响项。
 - 判权和结构约束见 [ESLint 配置](eslint.config.mjs)、[仓库规则](eslint.harness.mjs)与 `pnpm check:rbac`。生成物检查见[检查索引](docs/ai-harness/README.md)。
 
