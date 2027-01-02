@@ -3,7 +3,7 @@
 // surface: Integration 外部系统面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:6cd89448a05564f9ebffab42b6371fdc3d56407ea584a3355fa288d1f4b5eb42
+// inputDigest: sha256:a6e4c396e10042985ac763cbde46db4e9e6b0baa1470a08d638331b697de7963
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, PageResultDto } from '../shared/types';

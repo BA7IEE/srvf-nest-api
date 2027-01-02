@@ -299,18 +299,8 @@ const BATCH2_ACCEPTANCE_BLOCKERS: Readonly<Record<string, string>> = {
     '「卡第 5 批」已过期(#1032 已合):拆日算法 `splitRecognizedIntoDays` 早已存在并有纯函数单测(15:00Z→17:00Z 断在 16:00Z)。' +
     '真缺口是夹具:全套 e2e 的服务段**一律落在同一个北京日内**(账本 spec 固定 LEDGER_DATE、punch spec 08:00Z→12:00Z),' +
     '「跨零点拆两日」在 e2e 层零覆盖,而「**拆开后各自跑每日 3 分上限**」这半格连单测都没有。',
-  // AC-060:2026-08-24 分拣刀订正 —— **原文是错的**。
-  //   #9 作为「合同文本未定义」仍然开着,但它**不构成本条的阻塞**:
-  //   `correction-change-set.ts`(第 2 批第七刀 #923,比本卡点 #949 还早)已给出带
-  //   schemaVersion 的显式闭集,十值 resultCode 含 absent / present,并已由
-  //   `correction-application.service.ts` 在提交与生效两处真解析、形状不符即 20102。
-  //   ⇒ 拿「结构未定义」当理由,把一条**只差用例**的编号写成了「做不了」。
   'AC-060':
-    '原卡点「卡合同缺口 #9 requestedChangeJson 结构」**是错的**:该结构已由 correction-change-set.ts(第 2 批第七刀 #923)以带 schemaVersion 的显式闭集补齐,' +
-    '十值 resultCode 含 absent / present,提交与生效两处真解析、形状不符 20102 —— 合同文本仍未定义(#9 作为**文本**缺口不关),但它不阻塞本条。' +
-    '真缺口是用例:全仓没有任何 e2e 把结果码 flip(absent↔present)走一遍 submit→approve→prepare→commit,' +
-    '并在同一夹具里同时断言人员 / 时长 / 分数 / 评价资格 / 关闭版本五格一致变化(现有更正 e2e 与 journey 全部硬编码 present,' +
-    '评价资格那格由 AC-065 用**手写第二条 closure** 的夹具覆盖,没走真更正链)。',
+    '出勤和缺席互转另案验收。到离时间更正不改变人员结果，不能代证人员、账、评价和关账联动。',
   // AC-063:已有 close×close；未有 close 与最后终审/更正的真实并发屏障。
   //   ⚠️ 2026-08-25 起本条**已由 TRIAGE_2026_08_ACCEPTANCE_DESTINATIONS 接通**,下面这段只作历史记录。
   //      其中「要先给 `activity-settlement-closure.e2e-spec.ts` 加第二实例」一句**实测已过期**:
@@ -361,12 +351,7 @@ const BATCH2_ACCEPTANCE_BLOCKERS: Readonly<Record<string, string>> = {
   'ADV-011':
     '缺同一结算项两份更正申请的双实例真并发用例(20101 与 NULLS NOT DISTINCT partial unique 已有串行与 schema 两层证据)。' +
     '⚠️ 全仓没有 `activity-settlement-correction-concurrency` 这样的 spec,更正线是单实例的 —— 写它要先起第二个 app/pool。',
-  // ADV-012:与 AC-060 同因同修 —— 原文「卡 #9 结构」同样是错的,见 AC-060 那段的取证。
-  //   两条编号共用同一条待写用例(flip 走真更正链),补一条即可同时接通。
-  'ADV-012':
-    '同 AC-060:原卡点「卡合同缺口 #9 requestedChangeJson 结构」**是错的**(结构已由 correction-change-set.ts 补齐并生产接线);' +
-    '真缺口是没有 e2e 把 absent→present 走完真更正链并同夹具断言人数 / 时长 / 分数 / 评价 / 关闭版本一起变化。' +
-    '与 AC-060 共用同一条待写用例。',
+  'ADV-012': '误判缺席后的出勤恢复随 AC-060 另案验收，保留原有五项联动要求。',
   // ADV-022:archive 未开放，且尚缺更正×关闭的双实例并发屏障。
   // ADV-022:2026-08-25 归档刀**收窄**。原卡点两项里的第一项(「卡 archive action」)已消解 ——
   //   动作与状态值都有了,且归档写路径与关账走**同一把 Activity 行锁**(lockActivityForLifecycle
@@ -1834,49 +1819,6 @@ const TRIAGE_2026_08_ACCEPTANCE_DESTINATIONS: Readonly<
     {
       file: 'test/e2e/activity-ledger-posting.e2e-spec.ts',
       needle: '段 2020-03-01T15:00Z→03-02T03:00Z、认定 4.00 分 ⇒ 两日 0.33 / 3.00,合计计入 3.33',
-    },
-  ],
-  // AC-060「更正把缺席改出勤或出勤改缺席后,人员、时长、分数、评价资格和关闭版本一致变化。」
-  // ADV-012「更正把缺席改出勤后,人数、时长、分数、评价和关闭版本一起变化。」
-  //
-  // 两条**共用同一段**新用例(合同一句话的两个方向),各绑自己那一向:
-  //   · AC-060 的「或」两向都要 ⇒ 绑两条(出勤改缺席 + 缺席改出勤);
-  //   · ADV-012 只点名「缺席改出勤」⇒ 只绑那一条。
-  //
-  // 五格在**同一夹具、同一次 apply 前后**各读一次:
-  //   人员 → closure.resultCountsJson 从 {present:2} 变 {present:1, absent:1}(反向那条相反)
-  //   时长 → closure.serviceHours 8.00 ⇄ 4.00
-  //   分数 → closure.contributionPoints 2.40 ⇄ 1.20 + day-state 1.20 ⇄ 0.00
-  //   评价资格 → ActivityFeedbacksService.getMine 的 canSubmit true ⇄ false(真读面,不重算谓词)
-  //   关闭版本 → revision 1 → 2,旧行 superseded 且 supersededByCorrectionId 指回本次申请
-  // 正对照:**未被更正的第二个人**五格原样不动 —— 否则"一致变化"可能只是整份账被推倒重来。
-  //
-  // ⭐ 变异对拍(本机,两轮,既有 19 条一条都没动):
-  //   · `correction-change-set.ts` 的 `resultCode` 恒取 'present' ⇒ **只有 AC-060 那条变红**
-  //     (既有 19 条全绿 —— 实测印证"全仓此前没有任何用例真的换过结果码");
-  //   · `activity-closure.service.ts` 的 `readTotals().serviceHours` 恒取 '0' ⇒ **两条都变红**,
-  //     既有 19 条仍全绿(closure 的时长汇总此前在本 spec 里也无人守)。
-  //
-  // 🔴 **少了一格,如实登记在此**:`eligibilityCorrected`(「最新结算纠错是否已撤销本人的当前评价资格」)
-  //    走真更正链时**恒为 false** —— `wasEligibleBeforeLatestClosure()` 找旧 closure 的结果行时带
-  //    `statusCode: 'committed'`,而真更正链在 commit 同事务里把旧结果行一律投影成 `superseded`,
-  //    两者对不上。既有 AC-065 用例能读到 `true`,是因为它的夹具**手写**两版结果行且都留在 `committed`
-  //    —— 真更正链从不产出那个形态。本刀**不修也不把 false 断言进来**(断言 false = 给缺陷发契约),
-  //    已登记进 `NEXT_TASKS` P1-28 验收分拣小节等维护者裁定。
-  'AC-060': [
-    {
-      file: 'test/e2e/activity-settlement-correction.e2e-spec.ts',
-      needle: '🔴 AC-060 出勤改缺席:五格一起变,未被更正的那位五格原样不动',
-    },
-    {
-      file: 'test/e2e/activity-settlement-correction.e2e-spec.ts',
-      needle: '🔴 ADV-012 缺席改出勤:反方向五格一起变(人到了却被判缺席,是更正要修的原形)',
-    },
-  ],
-  'ADV-012': [
-    {
-      file: 'test/e2e/activity-settlement-correction.e2e-spec.ts',
-      needle: '🔴 ADV-012 缺席改出勤:反方向五格一起变(人到了却被判缺席,是更正要修的原形)',
     },
   ],
   // AC-003「复制旧活动只生成全新草稿,绝不复制报名、邀请、二维码、打卡、结算、账本、关闭、更正和通知历史。」

@@ -15,7 +15,6 @@ import {
   type HumanCorrectionExecution,
 } from './human-correction-execution.module';
 import { HUMAN_CORRECTION_CLIENT } from './human-correction-runtime-client';
-import { HumanCorrectionWorkerModule } from './human-correction-worker.module';
 import { StorageSettingsService } from '../storage/storage-settings.service';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
@@ -24,9 +23,9 @@ import appConfig, {
   type HumanCorrectionRuntimeConfig,
 } from '../../config/app.config';
 import databaseConfig from '../../config/database.config';
-import jwtConfig from '../../config/jwt.config';
+import jwtConfig, { loadJwtConfig } from '../../config/jwt.config';
 import { PrismaService } from '../../database/prisma.service';
-import { loadTestEnv } from '../../../test/setup/load-env';
+import { R5_CI_NONSECRET_APP_ENV } from '../../../test/setup/r5-ci-instance-scope';
 import {
   HUMAN_CORRECTION_BACKGROUND_BUDGET,
   HUMAN_CORRECTION_BACKGROUND_BUDGET_OFF,
@@ -52,6 +51,23 @@ const normalUrl =
   'postgresql://ordinary@unit.invalid/app_test_r5_setmat_20261029_q1?connection_limit=4';
 const humanUrl =
   'postgresql://r5_human_queue_login_20261030_q1@unit.invalid/app_test_r5_setmat_20261029_q1?connection_limit=1&options=-c%20role%3Dr5_boundary_caller_h7c6';
+// Same public sentinel rejected in production by jwt.config.ts. Only the
+// in-memory provider receives the value. No environment file, signing or login here.
+const testJwt = loadJwtConfig({
+  APP_ENV: 'test',
+  JWT_SECRET: 'test-secret-please-keep-this-string-long-enough-32-chars',
+  JWT_EXPIRES_IN: '15m',
+  JWT_REFRESH_EXPIRES_IN: '90d',
+});
+
+function isolateModuleConfig() {
+  jest.replaceProperty(process, 'env', { NODE_ENV: 'test', ...R5_CI_NONSECRET_APP_ENV });
+  const forRoot = ConfigModule.forRoot.bind(ConfigModule);
+  jest.spyOn(ConfigModule, 'forRoot').mockImplementation((options) => {
+    return forRoot({ ...options, ignoreEnvFile: true });
+  });
+}
+
 function ordinaryTransport(safe = true) {
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(0),
@@ -396,7 +412,7 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
   });
 
   describe.each(['http', 'worker'] as const)('actual %s module lifecycle', (kind) => {
-    beforeAll(() => loadTestEnv());
+    beforeEach(isolateModuleConfig);
     it.each([false, true])(
       'configures and initializes its actual providers enabled=%s',
       async (enabled) => {
@@ -423,6 +439,8 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
             root,
           ],
         })
+          .overrideProvider(jwtConfig.KEY)
+          .useValue(testJwt)
           .overrideProvider(appConfig.KEY)
           .useValue(cfg)
           .overrideProvider(databaseConfig.KEY)
@@ -467,7 +485,7 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
   describe.each(['http', 'notification', 'storage'] as const)(
     'actual %s root Storage lifecycle (mock SQL transport, no real P authentication)',
     (kind) => {
-      beforeAll(() => loadTestEnv());
+      beforeEach(isolateModuleConfig);
       it.each(['test', 'production'] as const)(
         'env=%s preserves the real lifecycle and never substitutes a write or grant',
         async (env) => {
@@ -516,6 +534,8 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
             kind === 'storage' ? '/app/dist/storage-consistency-worker.js' : '/app/dist/main.js',
           ];
           const module = await Test.createTestingModule({ imports: [root] })
+            .overrideProvider(jwtConfig.KEY)
+            .useValue(testJwt)
             .overrideProvider(appConfig.KEY)
             .useValue(cfg)
             .overrideProvider(databaseConfig.KEY)
@@ -569,15 +589,18 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
     },
   );
   describe('separate Human graph admission (actual DI, mock SQL transport)', () => {
-    beforeAll(() => loadTestEnv());
+    beforeEach(isolateModuleConfig);
     it.each(['production', 'smoke'])(
       'refuses an experimental profile in %s before connecting',
       async (env) => {
         const f = fixture(),
           item = writeRecord(f.record);
+        const { HumanCorrectionWorkerModule } = await import('./human-correction-worker.module');
         const build = Test.createTestingModule({ imports: [HumanCorrectionWorkerModule] })
           .overrideProvider(databaseConfig.KEY)
           .useValue({ humanCorrectionUrl: humanUrl })
+          .overrideProvider(jwtConfig.KEY)
+          .useValue(testJwt)
           .overrideProvider(appConfig.KEY)
           .useValue({ ...appConfig(), env, humanCorrectionBackground: item.profile })
           .overrideProvider(HUMAN_CORRECTION_CLIENT)
@@ -594,6 +617,7 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
         env: 'production' as const,
         humanCorrectionBackground: item.profile,
       };
+      const { HumanCorrectionWorkerModule } = await import('./human-correction-worker.module');
       const module = await Test.createTestingModule({ imports: [HumanCorrectionWorkerModule] })
         .overrideProvider(databaseConfig.KEY)
         .useValue({
@@ -602,6 +626,8 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
             f.record.database.name,
           ),
         })
+        .overrideProvider(jwtConfig.KEY)
+        .useValue(testJwt)
         .overrideProvider(appConfig.KEY)
         .useValue(cfg)
         .overrideProvider(HUMAN_CORRECTION_CLIENT)
@@ -628,6 +654,8 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
       const { ActivityTimeCorrectionCommandService } =
         await import('./activity-time-correction-command.service');
       const { CorrectionApplicationService } = await import('./correction-application.service');
+      const { ActivityTimeCorrectionQueryService } =
+        await import('./activity-time-correction-query.service');
       const failure = new Error('synthetic P business rejection');
       const read = jest.fn().mockRejectedValue(failure);
       Object.assign(f.client, { attendanceCorrectionRequest: { findFirst: read } });
@@ -641,6 +669,8 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
           ActivitiesModule,
         ],
       })
+        .overrideProvider(jwtConfig.KEY)
+        .useValue(testJwt)
         .overrideProvider(appConfig.KEY)
         .useValue(cfg)
         .overrideProvider(databaseConfig.KEY)
@@ -656,6 +686,12 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
         const scope = module.get<HumanCorrectionExecution>(HUMAN_CORRECTION_EXECUTION);
         const commands = graph.get(ActivityTimeCorrectionCommandService, { strict: true });
         expect(commands).toBe(scope.commands);
+        const queries = graph.get(ActivityTimeCorrectionQueryService, { strict: true });
+        expect(queries).toBe(scope.queries);
+        expect(Reflect.get(queries, 'prisma')).toBe(f.client);
+        expect(Reflect.get(queries, 'items')).toBe(
+          Reflect.get(Reflect.get(scope.commands, 'corrections') as object, 'humanItems'),
+        );
         expect(
           Reflect.get(graph.get(CorrectionApplicationService, { strict: true }), 'prisma'),
         ).toBe(n.client);

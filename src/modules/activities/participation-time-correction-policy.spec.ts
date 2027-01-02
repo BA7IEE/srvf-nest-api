@@ -4,6 +4,7 @@ import {
   type TimeCorrectionAnchor,
   type TimeCorrectionRoot,
 } from './participation-time-correction-policy';
+import { closedSpanHours } from './settlement-manual-hours-policy';
 
 const anchor: TimeCorrectionAnchor = {
   correctionRequestId: 'request',
@@ -27,6 +28,44 @@ const root: TimeCorrectionRoot = {
 };
 const value = { rootEntryId: 'entry', recognizedSeconds: 1800 };
 const build = () => buildParticipationTimeCorrection(anchor, [root], [value], []);
+
+describe('完结后跨夜更正仅补扣实际差额', () => {
+  const start = new Date('2026-03-01T19:00:00+08:00');
+  const late = new Date('2026-03-01T21:00:00+08:00');
+  const end = new Date('2026-03-02T02:00:00+08:00');
+  const seconds = (at: Date) => closedSpanHours(at, end).times(3600).toNumber();
+
+  it.each([
+    { label: '5→7', from: late, to: start, pair: [-18000, 25200], delta: 7200 },
+    { label: '7→5', from: start, to: late, pair: [-25200, 18000], delta: -7200 },
+  ])('$label 原账保留、目标按根冲回补记、同场邻人不变', ({ from, to, pair, delta }) => {
+    const roots = [
+      { ...root, recognizedSeconds: seconds(from) },
+      {
+        ...root,
+        id: 'peer-root',
+        participationIdentityId: 'peer',
+        recognizedSeconds: seconds(start),
+      },
+    ];
+    const original = structuredClone(roots);
+    const { entries } = buildParticipationTimeCorrection(
+      anchor,
+      roots,
+      [
+        { rootEntryId: root.id, recognizedSeconds: seconds(to) },
+        { rootEntryId: 'peer-root', recognizedSeconds: seconds(start) },
+      ],
+      [],
+    );
+    expect(roots).toEqual(original);
+    const changes = (id: string) =>
+      entries.filter((e) => e.participationIdentityId === id).map((e) => e.secondsDelta);
+    expect(changes('person')).toEqual(pair);
+    expect(changes('peer')).toEqual([-25200, 25200]);
+    expect(entries.reduce((sum, e) => sum + e.secondsDelta, 0)).toBe(delta);
+  });
+});
 
 describe('E4 native unchanged-time basis remains separate from the current business base', () => {
   const nativeTimeBasis = {
@@ -309,6 +348,21 @@ describe('D7-1 immutable correction contents', () => {
       ),
     ).toThrow(TimeCorrectionPolicyError);
   });
+  it('2001 个身份各一项，未超分录数上限仍须拒绝超人数的更正', () => {
+    const roots = Array.from({ length: 2001 }, (_, i) => ({
+      ...root,
+      id: 'root-' + i,
+      participationIdentityId: 'person-' + i,
+    }));
+    const changes = roots.map((r) => ({
+      rootEntryId: r.id,
+      recognizedSeconds: r.recognizedSeconds - 1,
+    }));
+    expect(() => buildParticipationTimeCorrection(anchor, roots, changes, [])).toThrow(
+      new TimeCorrectionPolicyError('scale_limit'),
+    );
+  });
+
   it.each([1, 100, 2000])(
     'retains every pair and exact int64 totals for %s identities',
     (count) => {

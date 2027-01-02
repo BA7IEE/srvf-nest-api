@@ -22,6 +22,8 @@ import {
   type HumanCorrectionJobPayload,
 } from './correction-background-job';
 import { parseCorrectionChangeSet } from './correction-change-set';
+import { requiresTwoCorrectionReviews } from './correction-review-separation';
+import { approvedTrail, readCorrectionSteps } from './correction-steps';
 import type { AppCommitActivityTimeCorrectionDto } from './dto/app/app-activity-time-correction.dto';
 import type { PageResultDto } from '../../common/dto/pagination.dto';
 import type {
@@ -154,11 +156,18 @@ export class ActivityTimeCorrectionBackgroundService {
                 throw new BizException(BizCode.CORRECTION_OPERATION_KEY_CONFLICT);
               throw error;
             }
-            return this.present(previous[0], target, payload, intent);
+            if (requiresTwoCorrectionReviews(target.correctionRequest.activity.statusCode))
+              await this.access.authorizeCommit(
+                tx,
+                user,
+                activityId,
+                payload.baseSettlementVersionId,
+              );
+            return this.present(tx, previous[0], target, payload, intent);
           }
-          if (!this.isUnapplied(target) && !this.isApplied(target, payload))
-            throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
           const applied = this.isApplied(target, payload);
+          if ((!this.isUnapplied(target) && !applied) || !(await this.hasReviews(tx, target)))
+            throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
           const job = await tx.activityBatchJob.create({
             data: {
               jobTypeCode: HUMAN_CORRECTION_JOB_TYPE,
@@ -179,7 +188,7 @@ export class ActivityTimeCorrectionBackgroundService {
             select: JOB_SELECT,
           });
           const intent = await this.items.acceptInTx(tx, job.id, payload, applied);
-          return this.present(job, target, payload, intent);
+          return this.present(tx, job, target, payload, intent);
         });
       } catch (error) {
         if (
@@ -244,7 +253,7 @@ export class ActivityTimeCorrectionBackgroundService {
         jobId,
         user,
       );
-      return this.present(job, target, payload, intent);
+      return this.present(tx, job, target, payload, intent);
     });
   }
 
@@ -265,14 +274,11 @@ export class ActivityTimeCorrectionBackgroundService {
         user,
         true,
       );
-      if (
-        job.statusCode !== 'failed' ||
-        job.lastErrorCode !== UNAPPLIED ||
-        intent.statusCode !== 'failed' ||
-        intent.lastErrorCode !== UNAPPLIED ||
-        !this.isUnapplied(target)
-      )
+      if (!this.confirmedFailure(job, target, intent) || !(await this.hasReviews(tx, target)))
         throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
+      // 受保护的执行凭据也可能等锁。只能由仍具资格的原人开启下一轮。
+      if (requiresTwoCorrectionReviews(target.correctionRequest.activity.statusCode))
+        await this.access.authorizeCommit(tx, user, activityId, payload.baseSettlementVersionId);
       const pending = await this.items.retryInTx(tx, intent, payload);
       await tx.activityBatchJob.update({
         where: { id: jobId },
@@ -288,6 +294,7 @@ export class ActivityTimeCorrectionBackgroundService {
         },
       });
       return this.present(
+        tx,
         {
           ...job,
           statusCode: 'pending',
@@ -340,6 +347,7 @@ export class ActivityTimeCorrectionBackgroundService {
           payload.activityId,
           payload.baseSettlementVersionId,
         );
+        if (!(await this.hasReviews(tx, target))) return null;
         const started = await this.items.startInTx(tx, intent, payload);
         if (!started) return null;
         observed = started;
@@ -418,6 +426,8 @@ export class ActivityTimeCorrectionBackgroundService {
           );
         if (applied) await this.items.confirmAppliedInTx(tx, intent, claim.payload);
         else if (this.isUnapplied(target)) {
+          // 缺少原两审记录不能推断旧尝试失败。保留原任务和执行凭据，不能自动转成可重试。
+          if (!(await this.hasReviews(tx, target))) return false;
           if (intent.statusCode === 'pending' || intent.statusCode === 'processing')
             await this.items.confirmUnappliedInTx(tx, intent, claim.payload);
           else if (intent.statusCode !== 'failed' || intent.lastErrorCode !== UNAPPLIED)
@@ -522,6 +532,12 @@ export class ActivityTimeCorrectionBackgroundService {
           select: {
             id: true,
             activityId: true,
+            activity: { select: { statusCode: true } },
+            version: true,
+            baseClosureRevision: true,
+            submittedByUserId: true,
+            reviewedByUserId: true,
+            reviewNote: true,
             baseSettlementVersionId: true,
             settlementRunId: true,
             requestHash: true,
@@ -569,6 +585,21 @@ export class ActivityTimeCorrectionBackgroundService {
     return target;
   }
 
+  // 旧单仍可按原任务查账。缺证不能受理新动作，也不能改写已生效的原结果。
+  // 账目是否生效仍按原协议独立核对，不能靠步骤或任务状态推算。
+  private async hasReviews(
+    tx: Tx,
+    target: NonNullable<Awaited<ReturnType<ActivityTimeCorrectionBackgroundService['readTarget']>>>,
+  ) {
+    const request = target.correctionRequest;
+    if (!requiresTwoCorrectionReviews(request.activity.statusCode)) return true;
+    const trail = await readCorrectionSteps(tx, request, this.items);
+    if (request.statusCode === 'applied') {
+      return trail?.final?.actionCode === 'approve' && request.version > trail.final.requestVersion;
+    }
+    return approvedTrail(request, trail);
+  }
+
   private isUnapplied(
     target: NonNullable<Awaited<ReturnType<ActivityTimeCorrectionBackgroundService['readTarget']>>>,
   ) {
@@ -578,6 +609,21 @@ export class ActivityTimeCorrectionBackgroundService {
       target.newPostingBatch.statusCode === 'ready'
     );
   }
+
+  private confirmedFailure(
+    job: Job,
+    target: NonNullable<Awaited<ReturnType<ActivityTimeCorrectionBackgroundService['readTarget']>>>,
+    intent: HumanCorrectionIntent,
+  ) {
+    return (
+      job.statusCode === 'failed' &&
+      job.lastErrorCode === UNAPPLIED &&
+      intent.statusCode === 'failed' &&
+      intent.lastErrorCode === UNAPPLIED &&
+      this.isUnapplied(target)
+    );
+  }
+
   private isApplied(
     target: NonNullable<Awaited<ReturnType<ActivityTimeCorrectionBackgroundService['readTarget']>>>,
     payload: HumanCorrectionJobPayload,
@@ -590,25 +636,23 @@ export class ActivityTimeCorrectionBackgroundService {
     );
   }
 
-  private present(
+  private async present(
+    tx: Tx,
     job: Job,
     target: NonNullable<Awaited<ReturnType<ActivityTimeCorrectionBackgroundService['readTarget']>>>,
     payload: HumanCorrectionJobPayload,
     intent: HumanCorrectionIntent,
-  ): AppActivityTimeCorrectionJobDto {
+  ): Promise<AppActivityTimeCorrectionJobDto> {
     const applied = this.isApplied(target, payload);
-    const retryAllowed =
-      !applied &&
-      this.isUnapplied(target) &&
-      intent.statusCode === 'failed' &&
-      intent.lastErrorCode === UNAPPLIED;
+    const failed = this.confirmedFailure(job, target, intent);
+    const retryAllowed = failed && (await this.hasReviews(tx, target));
     return {
       jobId: job.id,
       correctionApplicationId: payload.applicationId,
       postingBatchId: payload.postingBatchId,
       stage: applied
         ? 'applied'
-        : retryAllowed
+        : failed
           ? 'failed'
           : intent.statusCode === 'pending' && job.statusCode === 'pending'
             ? 'queued'

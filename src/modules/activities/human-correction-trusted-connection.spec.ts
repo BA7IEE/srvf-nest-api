@@ -28,7 +28,7 @@ import {
 } from './human-correction-item-authority';
 
 /** Only a protocol model. No credential/installation/DB approval or PG proof. */
-function fixture() {
+function fixture(review = false) {
   const database = { name: 'app_test_r5_setmat_20261029_q1', oid: 100 };
   const functions = [
     {
@@ -52,6 +52,17 @@ function fixture() {
       set: false,
     },
   ];
+  if (review)
+    functions.push({
+      signature: 'public.r5_review_completed(text,text,text,text,jsonb)',
+      bodyHash: '7'.repeat(64),
+      definer: false,
+      config: ['search_path=pg_catalog, public, pg_temp', 'srvf.review_scope={}'],
+      language: 'plpgsql',
+      kind: 'f',
+      returnType: 'jsonb',
+      set: false,
+    });
   const catalog = (tables: readonly string[]) => ({
     database: database.name,
     databaseOid: database.oid,
@@ -89,6 +100,7 @@ function fixture() {
     role: record.callerRole.name,
     searchPath: initialPath,
     canReadCluster: true,
+    reviewSafe: true,
     cluster: '999',
     base: structuredClone(base),
     supplemental: structuredClone(supplemental),
@@ -132,6 +144,23 @@ function fixture() {
       return execute('base', [{ jsonb_build_object: state.base }]);
     if (sql === HUMAN_CORRECTION_SUPPLEMENTAL_CATALOG_SQL)
       return execute('supplemental', [{ jsonb_build_object: state.supplemental }]);
+    if (sql.includes('human-correction-trust:review')) {
+      expect(state.role).toBe(record.callerRole.name);
+      expect(state.searchPath).toBe('pg_catalog');
+      expect(values).toEqual(['public.r5_review_completed(text,text,text,text,jsonb)']);
+      expect(sql).toContain("pg_catalog.pg_has_role(c.oid,x.oid,'SET')");
+      expect(sql).toContain('acs_no_truncate');
+      expect(sql).toContain('acs_immutable');
+      expect(sql).toContain('acs_anchor');
+      expect(sql).toContain('NOT f.prosecdef');
+      expect(sql).toContain('NOT pg_catalog.has_function_privilege(x.oid');
+      expect(sql).toContain('security_barrier=true');
+      expect(sql).toContain('check_option=local');
+      expect(sql).toContain('r5_review_lookup');
+      expect(sql).toContain('r5_review_append');
+      expect(sql).not.toContain('AttendanceCorrectionRequest');
+      return execute('review', [{ safe: state.reviewSafe }]);
+    }
     if (sql.includes('human-correction-trust:preflight')) {
       expect(state.role).toBe(record.callerRole.name);
       expect(state.searchPath).toBe('pg_catalog');
@@ -237,6 +266,24 @@ describe('installed Human connection provider (pure; NOT authentication/PG evide
     expect(f.state.searchPath).toBe(f.initialPath);
     await module.close();
   });
+  it('审核执行身份和底表有效权限逐事务核实，漂移时在预检执行前关闭', async () => {
+    const f = fixture(true);
+    const c = f.connection();
+    await c.qualifyInTx(f.tx);
+    expect(f.state.trace.slice(-5)).toEqual([
+      'supplemental',
+      'review',
+      'preflight',
+      'profile:' + f.record.callerRole.name,
+      'restorePath',
+    ]);
+    f.state.reviewSafe = false;
+    await expect(c.qualifyInTx(f.tx)).rejects.toMatchObject({ stage: 'LIVE_REVIEW_BOUNDARY' });
+    expect(f.state.trace.filter((entry) => entry === 'preflight')).toHaveLength(1);
+    expect(f.state.role).toBe(f.record.callerRole.name);
+    expect(f.state.searchPath).toBe(f.initialPath);
+  });
+
   it('rejects rewriting the database in both catalogs and recomputing their digest', () => {
     const f = fixture();
     Reflect.set(f.record.database, 'name', 'other_launch');

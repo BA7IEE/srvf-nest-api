@@ -38,6 +38,7 @@ const TRUNCATE_TRIGGERS = [
   { table: 'CorrectionPendingTimeAllocationEvidence', trigger: 'cptae_no_truncate' },
   { table: 'CorrectionTimeAllocationBinding', trigger: 'ctab_no_truncate' },
   { table: 'CorrectionTimeSourceProof', trigger: 'ctsp_no_truncate' },
+  { table: 'AttendanceCorrectionStep', trigger: 'acs_no_truncate' },
   { table: 'CorrectionWritePhase', trigger: 'r5_phase_no_truncate' },
   { table: 'ParticipationTimeCorrectionCommitReceipt', trigger: 'ptcr_no_truncate' },
   { table: 'ParticipationTimeCorrectionEntry', trigger: 'ptce_no_truncate' },
@@ -159,6 +160,7 @@ export function timeLedgerFixtureTriggerSql(expectedDatabase = deriveTestDbName(
                   (item->>'table'='CorrectionPendingTimeAllocationEvidence' AND item->>'trigger'='cptae_no_truncate') OR
                   (item->>'table'='CorrectionTimeAllocationBinding' AND item->>'trigger'='ctab_no_truncate') OR
                   (item->>'table'='CorrectionTimeSourceProof' AND item->>'trigger'='ctsp_no_truncate') OR
+                  (item->>'table'='AttendanceCorrectionStep' AND item->>'trigger'='acs_no_truncate') OR
                   (item->>'table'='CorrectionWritePhase' AND item->>'trigger'='r5_phase_no_truncate') OR
                   (item->>'table'='ParticipationTimeLedgerEntry' AND item->>'trigger'='ptle_no_truncate') OR
                   (item->>'table'='ParticipationTimeCorrectionCommitReceipt' AND item->>'trigger'='ptcr_no_truncate') OR

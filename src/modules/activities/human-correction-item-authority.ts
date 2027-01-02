@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { Prisma, type HumanCorrectionJobItem } from '@prisma/client';
+import { Prisma, type AttendanceCorrectionStep, type HumanCorrectionJobItem } from '@prisma/client';
 import type { PrismaService } from '../../database/prisma.service';
 import {
   HUMAN_CORRECTION_ITEM_KEY,
@@ -41,6 +41,13 @@ export interface HumanCorrectionTrustedConnection {
   }>;
 }
 type Tx = Prisma.TransactionClient;
+
+type ReviewOperation =
+  | { op: 'identity'; login: string; person: string }
+  | { op: 'primary'; target: string; person: string }
+  | { op: 'steps'; target: string }
+  | { op: 'prior-first' | 'prior-final'; target: string; login: string; person: string }
+  | { op: 'append'; step: Prisma.AttendanceCorrectionStepUncheckedCreateInput };
 const SELECT = {
   id: true,
   jobId: true,
@@ -104,6 +111,77 @@ export class HumanCorrectionItemAuthority {
     // Metadata admission/recovery locks obey the same existing 4s per-lock
     // ceiling; SET LOCAL never changes a pool/database default or extends 15s.
     await tx.$executeRaw`SET LOCAL lock_timeout = '4s'`;
+  }
+
+  // No caller-supplied callback, SQL or role. Each action uses the original
+  // transaction, including both catalog checks under C before returning to P.
+  private reviewInTx(tx: Tx, action: ReviewOperation) {
+    return this.asAuthority(tx, async () => {
+      const step = action.op === 'append' ? action.step : null;
+      const target = 'target' in action ? action.target : (step?.correctionRequestId ?? null);
+      const login = 'login' in action ? action.login : (step?.actorUserId ?? null);
+      const person = 'person' in action ? action.person : (step?.actorMemberId ?? null);
+      const rows = await tx.$queryRaw<{ result: unknown }[]>`
+        SELECT public.r5_review_completed(${action.op}::text, ${target}::text, ${login}::text,
+          ${person}::text, ${step ? JSON.stringify(step) : null}::jsonb) AS result`;
+      if (rows.length !== 1 || rows[0]?.result == null)
+        throw new HumanCorrectionAuthorityUnavailableError();
+      return rows[0].result;
+    });
+  }
+
+  async lockReviewerInTx(tx: Tx, login: string, person: string) {
+    const result = await this.reviewInTx(tx, { op: 'identity', login, person });
+    if (
+      result === true ||
+      result === false ||
+      result === 'account-unavailable' ||
+      result === 'member-unavailable'
+    )
+      return result;
+    throw new HumanCorrectionAuthorityUnavailableError();
+  }
+
+  async currentPrimaryInTx(tx: Tx, person: string, target: string) {
+    const value = await this.reviewInTx(tx, { op: 'primary', target, person });
+    if (typeof value !== 'boolean') throw new HumanCorrectionAuthorityUnavailableError();
+    return value;
+  }
+
+  async readStepsInTx(tx: Tx, target: string): Promise<AttendanceCorrectionStep[]> {
+    const rows = await this.reviewInTx(tx, { op: 'steps', target });
+    if (!Array.isArray(rows) || rows.length > 4)
+      throw new HumanCorrectionAuthorityUnavailableError();
+    return rows.map((row: Omit<AttendanceCorrectionStep, 'createdAt'> & { createdAt: string }) => {
+      // PostgreSQL timestamp(3) without time zone holds the original UTC instant.
+      if (typeof row?.createdAt !== 'string') throw new HumanCorrectionAuthorityUnavailableError();
+      const createdAt = new Date(row.createdAt + 'Z');
+      if (!Number.isFinite(createdAt.getTime()))
+        throw new HumanCorrectionAuthorityUnavailableError();
+      return { ...row, createdAt };
+    });
+  }
+
+  async priorReviewInTx(
+    tx: Tx,
+    target: string,
+    login: string,
+    person: string,
+    stage: 'first' | 'final',
+  ) {
+    const value = await this.reviewInTx(tx, {
+      op: stage === 'first' ? 'prior-first' : 'prior-final',
+      target,
+      login,
+      person,
+    });
+    if (typeof value !== 'boolean') throw new HumanCorrectionAuthorityUnavailableError();
+    return value;
+  }
+
+  async appendStepInTx(tx: Tx, step: Prisma.AttendanceCorrectionStepUncheckedCreateInput) {
+    if ((await this.reviewInTx(tx, { op: 'append', step })) !== step.requestVersion)
+      throw new HumanCorrectionAuthorityUnavailableError();
   }
 
   async acceptInTx(tx: Tx, jobId: string, payload: HumanCorrectionJobPayload, applied: boolean) {
