@@ -455,11 +455,16 @@ export class ActivityWriteService {
       if (dto.organizationId !== undefined) {
         const organizationChanged = dto.organizationId !== current.organizationId;
         if (this.config.activityResponsibilityWorkflow.enabled && organizationChanged) {
-          await this.initiationPolicy.assertInitiatorEligible(
+          if (!current.initiatorMemberId) {
+            throw new BizException(BizCode.ACTIVITY_INITIATOR_NOT_FORMAL);
+          }
+          // Moving a draft must follow the same ordinary-actor rule as create/template/clone:
+          // active login, effective target-department membership and target B publication scope.
+          await this.initiationPolicy.resolveOrdinaryInitiator(
             currentUser,
             dto.organizationId,
-            current.initiatorMemberId,
             tx,
+            current.initiatorMemberId,
           );
         } else {
           // An existing draft in an inactive organization can still be edited without changing its organizer.

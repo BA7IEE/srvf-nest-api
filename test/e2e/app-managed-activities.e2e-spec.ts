@@ -35,6 +35,7 @@ describe('App managed activities core', () => {
   let reviewerAuth: string;
   let bizAdminRoleId: string;
   let crossOrgRoleId: string;
+  let publisherRoleId: string;
   let sequence = 0;
   const previousGate = process.env.ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED;
 
@@ -136,6 +137,21 @@ describe('App managed activities core', () => {
     crossOrgRoleId = crossOrgRole.id;
     await prisma.rolePermission.create({
       data: { roleId: crossOrgRole.id, permissionId: crossOrgPermission.id },
+    });
+    const publishPermission = await prisma.permission.findUniqueOrThrow({
+      where: { code: 'activity.publish.record' },
+      select: { id: true },
+    });
+    const publishRole = await prisma.rbacRole.create({
+      data: {
+        code: 'managed-activities-publisher',
+        displayName: 'Managed activities publisher',
+      },
+      select: { id: true },
+    });
+    publisherRoleId = publishRole.id;
+    await prisma.rolePermission.create({
+      data: { roleId: publishRole.id, permissionId: publishPermission.id },
     });
     const activityType = await prisma.dictType.create({
       data: { code: 'activity_type', label: '活动类型' },
@@ -297,6 +313,18 @@ describe('App managed activities core', () => {
         principalId: memberId,
         roleId: crossOrgRoleId,
         scopeType,
+        scopeOrgId,
+      },
+    });
+  }
+
+  async function grantPublishRecord(userId: string, scopeOrgId: string): Promise<void> {
+    await prisma.roleBinding.create({
+      data: {
+        principalType: PrincipalType.USER,
+        principalId: userId,
+        roleId: publisherRoleId,
+        scopeType: BindingScopeType.ORGANIZATION,
         scopeOrgId,
       },
     });
@@ -1053,40 +1081,84 @@ describe('App managed activities core', () => {
     },
   );
 
-  it('allows a draft move with an EXACT organization cross-org grant', async () => {
-    const owner = await createMember('cross-org-exact');
-    await grantCrossOrgInitiation(
-      owner.memberId,
-      BindingScopeType.ORGANIZATION,
-      targetOrganizationId,
-    );
-    const activityId = await createManagedDraft(owner, 'Cross-org exact draft');
+  it.each([
+    ['EXACT organization', BindingScopeType.ORGANIZATION],
+    ['ORGANIZATION_TREE', BindingScopeType.ORGANIZATION_TREE],
+  ] as const)(
+    'does not let a %s cross-org grant replace target membership when moving a draft',
+    async (_label, scopeType) => {
+      const scopeOrgId =
+        scopeType === BindingScopeType.ORGANIZATION
+          ? targetOrganizationId
+          : targetBranchOrganizationId;
+      const owner = await createMember('cross-org-grant');
+      await grantCrossOrgInitiation(owner.memberId, scopeType, scopeOrgId);
+      const activityId = await createManagedDraft(owner, 'Cross-org grant draft');
 
-    const response = await request(httpServer(app))
-      .patch(`/api/app/v1/my/managed-activities/${activityId}`)
-      .set('Authorization', owner.auth)
-      .send({ organizationId: targetOrganizationId });
+      const response = await request(httpServer(app))
+        .patch(`/api/app/v1/my/managed-activities/${activityId}`)
+        .set('Authorization', owner.auth)
+        .send({ organizationId: targetOrganizationId });
 
-    expect(response.status).toBe(200);
-    expect(response.body.data.activity.organizationId).toBe(targetOrganizationId);
-  });
+      expectBizError(response, BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
+      await expect(
+        prisma.activity.findUniqueOrThrow({
+          where: { id: activityId },
+          select: { organizationId: true },
+        }),
+      ).resolves.toEqual({ organizationId });
+    },
+  );
 
-  it('allows a draft move with an ORGANIZATION_TREE grant covering the target', async () => {
-    const owner = await createMember('cross-org-tree');
-    await grantCrossOrgInitiation(
-      owner.memberId,
-      BindingScopeType.ORGANIZATION_TREE,
-      targetBranchOrganizationId,
-    );
-    const activityId = await createManagedDraft(owner, 'Cross-org tree draft');
+  it('requires target-department B publication permission to move a draft there', async () => {
+    const owner = await createMember('move-b-publish');
+    const activityId = await createManagedDraft(owner, 'Move draft to B');
+    await prisma.memberOrganizationMembership.create({
+      data: { memberId: owner.memberId, organizationId: targetOrganizationId },
+    });
+    const move = () =>
+      request(httpServer(app))
+        .patch(`/api/app/v1/my/managed-activities/${activityId}`)
+        .set('Authorization', owner.auth)
+        .send({ organizationId: targetOrganizationId });
+    const where = { id: activityId };
+    try {
+      await prisma.organization.update({
+        where: { id: targetOrganizationId },
+        data: { activityInitiationMode: 'B' },
+      });
+      const before = await workflowWriteCounts();
+      expectBizError(await move(), BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
+      expect(await workflowWriteCounts()).toEqual(before);
+      await expect(
+        prisma.activity.findUniqueOrThrow({ where, select: { organizationId: true } }),
+      ).resolves.toEqual({ organizationId });
 
-    const response = await request(httpServer(app))
-      .patch(`/api/app/v1/my/managed-activities/${activityId}`)
-      .set('Authorization', owner.auth)
-      .send({ organizationId: targetOrganizationId });
+      await grantPublishRecord(owner.userId, organizationId);
+      expectBizError(await move(), BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
+      await expect(
+        prisma.activity.findUniqueOrThrow({ where, select: { organizationId: true } }),
+      ).resolves.toEqual({ organizationId });
 
-    expect(response.status).toBe(200);
-    expect(response.body.data.activity.organizationId).toBe(targetOrganizationId);
+      await grantPublishRecord(owner.userId, targetOrganizationId);
+      const moved = await move();
+      expect(moved.status).toBe(200);
+      expect(moved.body.data.activity.organizationId).toBe(targetOrganizationId);
+      await expect(
+        prisma.activity.findUniqueOrThrow({
+          where,
+          select: { organizationId: true, initiatorMemberId: true },
+        }),
+      ).resolves.toEqual({
+        organizationId: targetOrganizationId,
+        initiatorMemberId: owner.memberId,
+      });
+    } finally {
+      await prisma.organization.update({
+        where: { id: targetOrganizationId },
+        data: { activityInitiationMode: null },
+      });
+    }
   });
 
   it('rejects an INACTIVE target even with a GLOBAL cross-org grant', async () => {
