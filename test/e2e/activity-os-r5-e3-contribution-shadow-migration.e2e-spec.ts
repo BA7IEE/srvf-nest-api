@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -34,9 +35,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-qtA',

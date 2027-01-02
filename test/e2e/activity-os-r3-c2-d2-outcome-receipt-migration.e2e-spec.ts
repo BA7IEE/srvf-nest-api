@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { execFileSync } from 'node:child_process';
 import { cpSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,9 +17,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(deriveWorkerTestDbName(WORKER)),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -134,7 +133,13 @@ describe('C2 D2 nonempty 113 to 114 upgrade', () => {
     dropWorkerDatabase(WORKER);
     execFileSync(
       'docker',
-      ['exec', 'u-nest-api-postgres', 'createdb', '-U', 'postgres', deriveWorkerTestDbName(WORKER)],
+      [
+        ...postgresExec(deriveWorkerTestDbName(WORKER), false),
+        'createdb',
+        '-U',
+        'postgres',
+        deriveWorkerTestDbName(WORKER),
+      ],
       { stdio: 'pipe' },
     );
     const root = path.resolve('prisma');

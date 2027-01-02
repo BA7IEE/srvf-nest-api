@@ -1,3 +1,5 @@
+import { bindWorkerUrl, composePostgres, instanceReceipt, runtimeTarget } from './test-postgres';
+import { guardedChildProcesses } from './postgres-subprocess';
 import { loadTestEnv } from './load-env';
 import { assertTestDatabaseUrl } from './test-db';
 
@@ -9,8 +11,15 @@ import { assertTestDatabaseUrl } from './test-db';
 //
 // 同时再断言一次 'app_test' 子串,防止任何环境路径上的 DATABASE_URL 漂移把
 // truncate / 写操作打到开发库。
+if (!/^[1-9][0-9]?$/.test(process.env.JEST_WORKER_ID ?? ''))
+  throw new Error('测试 worker 身份缺失或非法，拒绝使用模板库');
 loadTestEnv();
 assertTestDatabaseUrl(process.env.DATABASE_URL);
+if (runtimeTarget() !== composePostgres) {
+  bindWorkerUrl(instanceReceipt().port);
+  jest.doMock('node:child_process', guardedChildProcesses);
+  jest.doMock('child_process', guardedChildProcesses);
+}
 
 // per-worker 本地存储目录(Harness 3.0 P1 并行化):
 // app.config.ts 的 STORAGE_LOCAL_ROOT 默认 './tmp/storage' 是跨 worker 共享的文件系统态,

@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import {
   acquireScratchDatabaseLease,
   type ScratchLeaseSession,
@@ -84,9 +85,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-qtA',

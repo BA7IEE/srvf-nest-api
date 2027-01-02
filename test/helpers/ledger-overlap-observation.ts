@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { execFile, type ChildProcess } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { deriveTestDbName } from '../setup/worktree-db';
@@ -81,11 +82,7 @@ const launchNative: NativeLauncher = (request, done) =>
   execFile(
     'docker',
     [
-      'exec',
-      '-i',
-      '-e',
-      `PGAPPNAME=${request.applicationName}`,
-      'u-nest-api-postgres',
+      ...postgresExec(request.database, true, request.applicationName),
       'psql',
       '-X',
       '-qAt',

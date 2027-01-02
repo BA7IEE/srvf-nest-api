@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { Prisma, PrismaClient, type ActivitySettlementContributionRevision } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -87,13 +88,10 @@ function nativeQuery(sql: string, database: string, oid: number) {
     ' AND oid=' +
     String(oid) +
     " AS valid FROM pg_database WHERE datname=current_database() \\gset\n\\if :valid\n\\else\n\\quit 7\n\\endif\nSELECT 'REVIEW60_DATABASE '||current_database()||' '||oid::text FROM pg_database WHERE datname=current_database();\n";
-  // The repository's CI and local environment use this same named PG container.
   const result = spawnSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(database),
       'psql',
       '-X',
       '-qAt',

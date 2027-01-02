@@ -1,3 +1,4 @@
+import { postgresExec, postgresEngine } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -56,9 +57,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(target().database),
       'psql',
       '--no-psqlrc',
       '-qtA',
@@ -79,19 +78,13 @@ function quote(value: string): string {
 
 async function recreate(): Promise<void> {
   const { database, worker } = target();
-  const engine = execFileSync(
-    'docker',
-    ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
-    { encoding: 'utf8' },
-  ).trim();
+  const engine = postgresEngine();
   if (!engine.startsWith('unix://'))
     throw new Error('D7-2 migration requires a local Docker socket');
   const active = execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec('postgres'),
       'psql',
       '--no-psqlrc',
       '-qtA',

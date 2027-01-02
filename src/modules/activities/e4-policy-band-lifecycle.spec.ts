@@ -3,6 +3,33 @@ import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
+function postgresExec(...args: unknown[]) {
+  if (args.length !== 1 || args[0] !== 'app_test_w98')
+    throw new Error('Unexpected offline policy-band target or mode');
+  return ['exec', '-i', 'synthetic-policy-band'];
+}
+
+function expectControlInvocation(child: jest.Mock) {
+  expect(child).toHaveBeenCalledTimes(1);
+  expect(child).toHaveBeenCalledWith(
+    'docker',
+    [
+      'exec',
+      '-i',
+      'synthetic-policy-band',
+      'psql',
+      '-Xq',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'postgres',
+      '-d',
+      'app_test_w98',
+    ],
+    expect.objectContaining({ timeout: 110000, stdio: ['pipe', 'pipe', 'pipe'] }),
+  );
+}
+
 // Execute the real suite callbacks with inert dependencies. These failure paths must
 // be tested without opening a database or rebuilding the successful business fixture.
 function suite() {
@@ -91,6 +118,7 @@ function suite() {
     describe: (_name: string, callback: () => void) => callback(),
     it,
     require: (name: string): unknown => {
+      if (name === '../setup/test-postgres') return { postgresExec };
       if (name === 'node:child_process') return { spawnSync: child };
       if (name === 'node:fs')
         return {
@@ -102,23 +130,23 @@ function suite() {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         return require(name) as unknown;
       if (name === '@prisma/client') return {};
-      if (name.endsWith('activity-contribution-policy.fixture'))
+      if (name === '../helpers/activity-contribution-policy.fixture')
         return {
           installE4ValidationDatabase: install,
           createE4Fixture: create,
           closeE13Fixture: close,
           prepareE4Time: jest.fn().mockResolvedValue({ settlementVersionId: 'synthetic_version' }),
         };
-      if (name.endsWith('e4-prepare-cost.diagnostic-spec'))
+      if (name === '../diagnostics/e4-prepare-cost.diagnostic-spec')
         return {
           createDiagnosticE4Source: jest.fn().mockResolvedValue({}),
           verifyPolicyBandMigrationSource: jest.fn(),
           verifyPolicyBandDatabase: jest.fn(),
         };
-      if (name.endsWith('e4-policy-band-plan.fixture'))
+      if (name === '../helpers/e4-policy-band-plan.fixture')
         return { policyBandControlsSql: () => 'BEGIN; ROLLBACK;' };
-      if (name.endsWith('worktree-db')) return { deriveTestDbName: () => 'app_test_w98' };
-      if (name.endsWith('test-db')) return {};
+      if (name === '../setup/worktree-db') return { deriveTestDbName: () => 'app_test_w98' };
+      if (name === '../setup/test-db') return {};
       throw new Error(`Unexpected offline suite dependency: ${name}`);
     },
   });
@@ -126,6 +154,10 @@ function suite() {
 }
 
 describe('146 suite terminal ownership failure injection', () => {
+  it('refuses other workers and non-interactive controls in the offline fixture', () => {
+    expect(() => postgresExec('app_test_w97')).toThrow('Unexpected offline policy-band');
+    expect(() => postgresExec('app_test_w98', false)).toThrow('Unexpected offline policy-band');
+  });
   it('keeps failed initialization UNKNOWN rather than marking an absent fixture closed', async () => {
     const harness = suite();
     const failure = new Error('Synthetic initialization and cleanup failure');
@@ -180,6 +212,7 @@ describe('146 suite terminal ownership failure injection', () => {
     await expect(harness.cases[1].run(false)).rejects.toThrow(
       'terminalUnknown=true retained=false',
     );
+    expectControlInvocation(harness.child);
     await harness.after[0]();
     expect(harness.finalize).toThrow('finalizer refused');
   });
@@ -196,6 +229,7 @@ describe('146 suite terminal ownership failure injection', () => {
     await expect(harness.cases[1].run(false)).rejects.toThrow(
       'ownedBackends=-1 terminalUnknown=true',
     );
+    expectControlInvocation(harness.child);
     await harness.after[0]();
     expect(harness.finalize).toThrow('finalizer refused');
   });

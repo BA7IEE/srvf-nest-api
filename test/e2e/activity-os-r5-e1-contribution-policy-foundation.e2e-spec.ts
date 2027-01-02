@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { PrismaClient } from '@prisma/client';
 import { execFileSync } from 'node:child_process';
 
@@ -55,9 +56,7 @@ function raw(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-qtA',

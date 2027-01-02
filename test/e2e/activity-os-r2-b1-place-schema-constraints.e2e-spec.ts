@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -16,7 +17,6 @@ import { deriveWorkerTestDbName } from '../setup/worktree-db';
 // B1 只建设地点预设与活动地点快照的存储地基。当前库验证精确 DDL、约束与快照独立性；
 // 独立 scratch 库分别验证空库完整重放，以及 105 条既有 migration 的非空库纯 expand。
 // 它刻意不测试 B2 投影、B4 发布就绪、地图接入或任何 API / writer——那些不属于 B1。
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
 const SCRATCH_WORKER_ID = 93;
 const PREVIOUS_MIGRATION_COUNT = 105;
 const CURRENT_MIGRATION_COUNT = currentMigrationInventory().count;
@@ -92,9 +92,7 @@ function runPsql(databaseName: string, sql: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(databaseName),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -126,10 +124,14 @@ function recreateEmptyScratchDatabase(): string {
   const databaseName = deriveWorkerTestDbName(SCRATCH_WORKER_ID);
   assertDroppableTestDbName(databaseName);
   dropWorkerDatabase(SCRATCH_WORKER_ID);
-  execFileSync('docker', ['exec', POSTGRES_CONTAINER, 'createdb', '-U', 'postgres', databaseName], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  execFileSync(
+    'docker',
+    [...postgresExec(databaseName, false), 'createdb', '-U', 'postgres', databaseName],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   return databaseName;
 }
 

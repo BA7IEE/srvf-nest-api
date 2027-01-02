@@ -1,3 +1,4 @@
+import { postgresExec, postgresEngine } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -37,9 +38,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(target().database),
       'psql',
       '--no-psqlrc',
       '-qtA',
@@ -55,18 +54,18 @@ function sql(statement: string): string {
 }
 function recreate() {
   const { database, worker } = target();
-  const engine = execFileSync(
-    'docker',
-    ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
-    { encoding: 'utf8' },
-  ).trim();
+  const engine = postgresEngine();
   if (!engine.startsWith('unix://')) throw new Error('D6 migration requires a local Docker socket');
   // Use the existing single-snapshot DROP classifier. It rejects every client,
   // parallel or unknown backend; ordinary DROP remains the final race guard.
   dropWorkerDatabase(worker);
-  execFileSync('docker', ['exec', 'u-nest-api-postgres', 'createdb', '-U', 'postgres', database], {
-    stdio: 'pipe',
-  });
+  execFileSync(
+    'docker',
+    [...postgresExec(database, false), 'createdb', '-U', 'postgres', database],
+    {
+      stdio: 'pipe',
+    },
+  );
   if (sql('SELECT current_database()') !== database)
     throw new Error('D6 migration connected target mismatch');
 }

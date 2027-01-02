@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
@@ -16,7 +17,6 @@ import { deriveWorkerTestDbName } from '../setup/worktree-db';
 
 // A4 只建立「活动选择了哪一个版本」这一持久化事实。当前库的用例验证准确 DDL 与
 // FK 行为；独立 scratch 库分别验证空库全量 replay，以及 A3 非空库升级不改写旧数据。
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
 const SCRATCH_WORKER_ID = 92;
 const A3_MIGRATION_COUNT = 102;
 const CURRENT_MIGRATION_COUNT = currentMigrationInventory().count;
@@ -52,9 +52,7 @@ function runPsql(databaseName: string, sql: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(databaseName),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -86,10 +84,14 @@ function recreateEmptyScratchDatabase(): string {
   const databaseName = deriveWorkerTestDbName(SCRATCH_WORKER_ID);
   assertDroppableTestDbName(databaseName);
   dropWorkerDatabase(SCRATCH_WORKER_ID);
-  execFileSync('docker', ['exec', POSTGRES_CONTAINER, 'createdb', '-U', 'postgres', databaseName], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  execFileSync(
+    'docker',
+    [...postgresExec(databaseName, false), 'createdb', '-U', 'postgres', databaseName],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   return databaseName;
 }
 

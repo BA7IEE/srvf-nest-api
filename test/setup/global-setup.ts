@@ -1,3 +1,4 @@
+import { prepareTestTemplate } from './prepare-template';
 import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -40,14 +41,6 @@ export default async function globalSetup(globalConfig: { maxWorkers: number }):
     planOnly: process.env.SRVF_TEST_RUN_PLAN_ONLY,
     githubActions: process.env.GITHUB_ACTIONS,
   };
-  try {
-    loadTestEnv();
-    assertTestDatabaseUrl(process.env.DATABASE_URL);
-  } catch {
-    // Existing checks can include masked connection URLs in their diagnostics.
-    // Keep their rejection, but do not expose connection details from this entrypoint.
-    throw new Error('测试环境加载或目标库安全检查失败；请核对本机测试配置，不回显连接信息。');
-  }
   const workers = Math.max(1, globalConfig.maxWorkers);
   if (!Number.isInteger(workers) || workers > 99) {
     throw new Error('测试 worker 数必须为 1–99 的整数。');
@@ -56,6 +49,15 @@ export default async function globalSetup(globalConfig: { maxWorkers: number }):
     template: deriveTemplateTestDbName(),
     workers: Array.from({ length: workers }, (_, i) => deriveWorkerTestDbName(i + 1)),
   };
+  if (intent.planOnly === '1') assertTestRunScope(plan, intent);
+  try {
+    loadTestEnv();
+    assertTestDatabaseUrl(process.env.DATABASE_URL);
+  } catch {
+    // Existing checks can include masked connection URLs in their diagnostics.
+    // Keep their rejection, but do not expose connection details from this entrypoint.
+    throw new Error('测试环境加载或目标库安全检查失败；请核对本机测试配置，不回显连接信息。');
+  }
   // A stray JEST_WORKER_ID must not make the migration target differ from the
   // template being displayed/authorized. The URL was validated above; never echo it.
   if (
@@ -67,7 +69,7 @@ export default async function globalSetup(globalConfig: { maxWorkers: number }):
   }
   assertTestRunScope(plan, intent);
   console.info(describeTestRun(plan));
-  ensureTemplateDatabaseExists();
+  await prepareTestTemplate(ensureTemplateDatabaseExists);
 
   execSync('pnpm prisma migrate deploy', {
     stdio: 'inherit',
