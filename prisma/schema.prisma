@@ -173,6 +173,7 @@ model User {
   ledgerPostingBatchesCommitted LedgerPostingBatch[]                @relation("LedgerPostingBatchCommitter")
   correctionRequestsSubmitted   AttendanceCorrectionRequest[]       @relation("CorrectionRequestSubmitter")
   correctionRequestsReviewed    AttendanceCorrectionRequest[]       @relation("CorrectionRequestReviewer")
+  correctionSteps               AttendanceCorrectionStep[]
   settlementClosuresClosed      ActivitySettlementClosureRevision[] @relation("ClosureRevisionCloser")
   activityBatchJobsCreated      ActivityBatchJob[]                  @relation("ActivityBatchJobCreator")
 
@@ -631,6 +632,7 @@ enum SupervisionStatus {
 // ===== V2 第一阶段:members =====
 
 model Member {
+  correctionSteps AttendanceCorrectionStep[]
   grantOperations MemberAccountGrantItem[]
   id       String @id @default(cuid())
   memberNo String @unique
@@ -7458,6 +7460,7 @@ model AttendanceCorrectionRequest {
   resubmittedSuccessor  AttendanceCorrectionRequest?   @relation("AttendanceCorrectionRequestResubmission")
 
   applications            CorrectionApplication[]
+  reviewSteps             AttendanceCorrectionStep[]
   timeCorrectionManifests ParticipationTimeCorrectionManifest[]
   resultRevisions         ParticipantSettlementResultRevision[]
   supersededClosure       ActivitySettlementClosureRevision[]   @relation("ClosureSupersededByCorrection")
@@ -7471,6 +7474,39 @@ model AttendanceCorrectionRequest {
   @@index([settlementRunId], map: "attendance_correction_request_run_idx")
   @@index([baseSettlementVersionId], map: "attendance_correction_request_base_version_idx")
   @@index([operationKey], map: "attendance_correction_request_operation_key_idx")
+}
+
+// 完结后更正的永久凭据。账号可换绑，原操作队员单独留存。意见仅供原服务核对，
+// 不投影新身份或历史意见。原单、原结算及缺证历史均不回填。
+model AttendanceCorrectionStep {
+  correctionRequestId     String
+  baseSettlementVersionId String
+  activityId              String
+  settlementRunId         String
+  baseClosureRevision     Int
+  requestVersion          Int
+  previousVersion         Int?
+  previousAction          String?
+  stageCode               String
+  actionCode              String
+  runStatus               String
+  actorUserId             String
+  actorMemberId           String
+  operationHash           String
+  note                    String?
+  createdAt               DateTime @default(now())
+
+  request     AttendanceCorrectionRequest @relation(fields: [correctionRequestId, baseSettlementVersionId, activityId, settlementRunId], references: [id, baseSettlementVersionId, activityId, settlementRunId], onDelete: Restrict, onUpdate: Restrict, map: "acs_request_fkey")
+  predecessor AttendanceCorrectionStep?   @relation("CorrectionStepPredecessor", fields: [correctionRequestId, previousVersion, previousAction], references: [correctionRequestId, requestVersion, actionCode], onDelete: Restrict, onUpdate: Restrict, map: "acs_predecessor_fkey")
+  successors  AttendanceCorrectionStep[]  @relation("CorrectionStepPredecessor")
+  actor       User                        @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "acs_user_fkey")
+  member      Member                      @relation(fields: [actorMemberId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "acs_member_fkey")
+
+  @@id([correctionRequestId, requestVersion], map: "acs_pkey")
+  @@unique([correctionRequestId, requestVersion, actionCode], map: "acs_action_key")
+  @@unique([correctionRequestId, actorMemberId], map: "acs_member_key")
+  @@unique([correctionRequestId, actorUserId], map: "acs_user_key")
+  @@index([activityId, actorMemberId, stageCode], map: "acs_activity_member_idx")
 }
 
 // ===== §3.25 CorrectionApplication:批准后的不可变应用版本 =====

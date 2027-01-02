@@ -4187,7 +4187,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.settlement-final-review.record': {
       displayName: '结算终审',
       businessDescription:
-        '启用结算后，对一审通过的结果做最后确认，通过后准备登记时长和贡献分。不能审核自己提交或一审过的结算。也可审核更正申请、准备和提交已批准的更正。申请人不能自审，每一步都要核对活动和人员资格。原准备人可按活动查看本人提交的更正进度，确认尚未生效后可重试。',
+        '启用结算后，对一审通过的结果做最后确认，通过后准备登记时长和贡献分。也可审核更正申请、准备和提交已批准的更正。不能审核自己提交或一审过的事项。活动完结后，指定审核部门的在岗队员须有全局终审权，才能对已通过一审的时间更正做终审。另有时长分摊权限时，可发起更正或重提本人被退回的申请。申请人、一审和终审须为三人，每一步都要核对资格。原准备人可按活动查看本人提交的更正进度，确认尚未生效后可重试。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23520,
@@ -4200,7 +4200,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.settlement-first-review.record': {
       displayName: '结算一审',
       businessDescription:
-        '启用结算后，审核负责人提交的结果。通过后交终审，退回后由负责人修改并重新提交。不能审核自己提交的结算。',
+        '启用结算后，审核负责人提交的结果。通过后交终审，退回后由负责人修改并重新提交。活动完结后，指定审核部门的在岗队员须对该活动有一审权，才能初审时间更正。另有时长分摊权限时，可发起更正或重提本人被退回的申请。不能审核自己提交的事项，申请人、一审和终审须为三人。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23530,

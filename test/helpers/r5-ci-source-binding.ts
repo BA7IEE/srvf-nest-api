@@ -6,6 +6,7 @@ import type { HumanCorrectionInstalledConnection } from '../../src/modules/activ
 import { HUMAN_CORRECTION_BASE_CATALOG_SQL } from '../../src/modules/activities/human-correction-trusted-catalog';
 import {
   ACTIVITY_INTENT_MIGRATION,
+  TRUSTED_CORRECTION_REVIEW_MIGRATION,
   currentMigrationInventory,
   type MigrationSource,
   INHERITED_CORRECTION_PROOF_MIGRATION,
@@ -120,8 +121,12 @@ function withdrawalGuardSource(checkout: string, source: MigrationSource) {
     ),
   ];
   if (matches.length !== 1) throw new Error('R5_CI_WITHDRAWAL_SOURCE_SHAPE');
+  return invokerTrigger('public.aswr_immutable()', matches[0][1]);
+}
+
+function invokerTrigger(signature: string, body: string) {
   return {
-    signature: 'public.aswr_immutable()',
+    signature,
     owner: 'postgres',
     language: 'plpgsql',
     kind: 'f',
@@ -138,9 +143,99 @@ function withdrawalGuardSource(checkout: string, source: MigrationSource) {
     argModes: null,
     allArgTypes: null,
     defaults: '',
-    bodyHash: sha(matches[0][1]),
+    bodyHash: sha(body),
     sqlBody: null,
   };
+}
+
+// Both public-function collectors include these invoker triggers. The step table
+// itself is outside their fixed relation sets. Do not derive pins from a live DB.
+function correctionStepGuards(checkout: string, source: MigrationSource) {
+  if (
+    source.name !== '20270101031800_completed_correction_steps' ||
+    source.sha256 !== '6c4486a865268530cc08cd0f18bf8ec6548ba7475cf8a42299fc3a9b201f22c8'
+  )
+    throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const bytes = readFileSync(resolve(checkout, 'prisma/migrations', source.name, 'migration.sql'));
+  if (sha(bytes) !== source.sha256) throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const matches = [
+    ...bytes
+      .toString('utf8')
+      .matchAll(
+        /^CREATE FUNCTION (\w+)\(\) RETURNS trigger LANGUAGE plpgsql AS \$\$([\s\S]*?)\$\$;$/gm,
+      ),
+  ];
+  if (
+    matches.length !== 2 ||
+    matches[0][1] !== 'check_correction_step_anchor' ||
+    matches[1][1] !== 'deny_correction_step_mutation'
+  )
+    throw new Error('R5_CI_CORRECTION_STEP_SOURCE_SHAPE');
+  return [
+    {
+      previous: 'public.attendance_punch_event_append_only_guard()',
+      next: 'public.cleanup_correction_pending_segment(text,text)',
+      guard: invokerTrigger('public.check_correction_step_anchor()', matches[0][2]),
+    },
+    {
+      previous: 'public.d7_2_reject_mutation()',
+      next: 'public.e4_assert_complete(text,boolean)',
+      guard: invokerTrigger('public.deny_correction_step_mutation()', matches[1][2]),
+    },
+  ];
+}
+
+// Only the isolated authenticated profile can project the reviewed executor.
+// Ordinary and historical installations cannot opt into it by changing a name.
+const reviewExecutor = 'r5_review_executor_20270101';
+function trustedReviewSource(checkout: string, source: MigrationSource) {
+  if (
+    source.name !== TRUSTED_CORRECTION_REVIEW_MIGRATION.name ||
+    source.sha256 !== TRUSTED_CORRECTION_REVIEW_MIGRATION.sha256
+  )
+    throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const bytes = readFileSync(resolve(checkout, 'prisma/migrations', source.name, 'migration.sql'));
+  if (sha(bytes) !== source.sha256) throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const parts = bytes.toString('utf8').split('$review$');
+  const anchors = bytes.toString('utf8').split('$anchor$');
+  if (parts.length !== 3 || !parts[1] || anchors.length !== 3 || !anchors[1])
+    throw new Error('R5_CI_REVIEW_SOURCE_SHAPE');
+  return { anchorHash: sha(anchors[1]), routine: reviewInvoker(sha(parts[1])) };
+}
+
+function reviewInvoker(bodyHash: string) {
+  return {
+    signature: 'public.r5_review_completed(text,text,text,text,jsonb)',
+    owner: 'postgres',
+    language: 'plpgsql',
+    kind: 'f',
+    definer: false,
+    config: ['search_path=pg_catalog, public, pg_temp', 'srvf.review_scope={}'],
+    acl: `{${R5_CI_ROLES.trusted}=X/postgres}`,
+    volatility: 'v',
+    strict: false,
+    leakproof: false,
+    parallel: 'u',
+    set: false,
+    returnType: 'jsonb',
+    argNames: ['op', 'target_id', 'login_id', 'person_id', 'evidence'],
+    argModes: null,
+    allArgTypes: null,
+    defaults: 'op text, target_id text, login_id text, person_id text, evidence jsonb',
+    bodyHash,
+    sqlBody: null,
+  };
+}
+
+// 申请锚点复用队列原有权限，封存身份只为账号行锁读取四列。
+function projectReviewColumns(tables: SourceTable[]) {
+  const table = tables.find((row) => row.name === 'User');
+  if (table?.owner !== 'postgres') throw new Error('R5_CI_REVIEW_SOURCE_TABLE');
+  for (const field of ['id', 'memberId', 'status', 'deletedAt']) {
+    const column = table.columns.find((row) => row.name === field);
+    if (!column || column.acl !== null) throw new Error('R5_CI_REVIEW_SOURCE_COLUMN');
+    column.acl = `{${reviewExecutor}=${field === 'id' ? 'rw' : 'r'}/postgres}`;
+  }
 }
 
 /** Exact additive source overlay. The original 155-migration catalog remains
@@ -632,6 +727,16 @@ function compileBinding(
   ];
   const withdrawal =
     revision === 'current' && sources[179] ? withdrawalGuardSource(checkout, sources[179]) : null;
+  // This extension is approved for the disposable CI identity only. Launch and
+  // predecessor receipts stay on their own reviewed definitions.
+  const steps =
+    revision === 'current' && ordinaryLogin === null && sources[180]
+      ? correctionStepGuards(checkout, sources[180])
+      : [];
+  const review =
+    revision === 'current' && ordinaryLogin === null && sources[181]
+      ? trustedReviewSource(checkout, sources[181])
+      : null;
   const retired = retirementBodies(checkout);
   // Both catalogs include these functions. The verified successor migrations change
   // only their bodies; preserve each frozen owner, ACL, invoker mode and search path.
@@ -654,6 +759,7 @@ function compileBinding(
     }
     if (includeCorrectionProofIndexes && revision === 'current' && sources[178])
       projectActivityIntent(tables, checkout, sources[178]);
+    if (review && includeCorrectionProofIndexes) projectReviewColumns(tables);
     if (ordinaryLogin) projectOrdinaryAccess(tables, ordinaryLogin);
     const functions = catalog.functions as Record<string, unknown>[];
     for (const [signature, previous, replacement] of [
@@ -739,6 +845,38 @@ function compileBinding(
       )
         throw new Error('R5_CI_WITHDRAWAL_CATALOG_SOURCE_SHAPE');
       withOrdinary.splice(at, 0, withdrawal);
+    }
+    for (const { previous, next, guard } of steps) {
+      const at = withOrdinary.findIndex((row) => row.signature === next);
+      if (
+        at < 1 ||
+        withOrdinary[at - 1].signature !== previous ||
+        withOrdinary.some((row) => row.signature === guard.signature)
+      )
+        throw new Error('R5_CI_CORRECTION_STEP_CATALOG_SOURCE_SHAPE');
+      withOrdinary.splice(at, 0, guard);
+    }
+    if (review) {
+      const at = withOrdinary.findIndex(
+        (row) => row.signature === 'public.r5_sync_approved_input_items()',
+      );
+      if (
+        at < 1 ||
+        withOrdinary[at - 1].signature !== 'public.r5_correction_seal_phase(text,text)' ||
+        withOrdinary.some((row) => row.signature === review.routine.signature)
+      )
+        throw new Error('R5_CI_REVIEW_CATALOG_SOURCE_SHAPE');
+      const index = withOrdinary.findIndex(
+        (row) => row.signature === 'public.check_correction_step_anchor()',
+      );
+      const anchor = withOrdinary[index];
+      if (
+        !anchor ||
+        anchor.bodyHash !== 'cf4937e9ceac4ae0ce9409505509f29dd02029ef9dbd488cfc9d3c6798415817'
+      )
+        throw new Error('R5_CI_CORRECTION_STEP_CATALOG_SOURCE_SHAPE');
+      withOrdinary[index] = { ...anchor, bodyHash: review.anchorHash };
+      withOrdinary.splice(at, 0, review.routine);
     }
     const milestoneAt = withOrdinary.findIndex(
       (row) => row.signature === 'public.tp_identity_guard_fn()',

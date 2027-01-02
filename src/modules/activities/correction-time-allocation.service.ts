@@ -1,3 +1,8 @@
+import { closedSpanHours } from './settlement-manual-hours-policy';
+import {
+  roundTimeSettlementMilliseconds,
+  TIME_SETTLEMENT_CATEGORIES,
+} from './activity-time-settlement-policy';
 import { effectiveCorrectionAllocation } from './correction-effective-allocation';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
@@ -317,51 +322,7 @@ export class CorrectionTimeAllocationService {
     };
   }
 
-  async prepare(
-    tx: Tx,
-    input: {
-      applicationId: string;
-      correctionManifestId: string;
-      activityId: string;
-      settlementRunId: string;
-      rootManifestId: string;
-      baseSettlementVersionId: string;
-      settlementVersionId: string;
-      postingBatchId: string;
-      changeSet: CorrectionChangeSet;
-      calculatedBuckets: readonly unknown[];
-    },
-  ): Promise<CorrectionTimeAllocationPreparation> {
-    if (input.changeSet.schemaVersion !== 3 || !input.changeSet.allocations)
-      return invalidCorrectionFact();
-
-    const pendingSegments = await tx.correctionPendingSegmentRevision.findMany({
-      where: { applicationId: input.applicationId, activityId: input.activityId },
-      orderBy: [{ participationIdentityId: 'asc' }, { segmentKey: 'asc' }],
-      select: {
-        id: true,
-        participationIdentityId: true,
-        segmentKey: true,
-        baseRevisionId: true,
-        baseRevisionNumber: true,
-        targetRevisionNumber: true,
-        checkInAt: true,
-        checkOutAt: true,
-        resultCode: true,
-        serviceHours: true,
-      },
-    });
-    if (
-      pendingSegments.length !== input.changeSet.segments.length ||
-      pendingSegments.length !== input.changeSet.allocations.length
-    )
-      return invalidCorrectionFact();
-
-    const allocationsByKey = new Map(
-      input.changeSet.allocations.map((allocation) => [pairKey(allocation), allocation]),
-    );
-    if (allocationsByKey.size !== pendingSegments.length) return invalidCorrectionFact();
-
+  private async currentSources(tx: Tx, input: { activityId: string }) {
     // A V3 proof is deliberately a full source-set proof, not a list of only
     // the changed rows.  The ordinary settlement reader likewise treats valid,
     // committed segments as the source set requiring an allocation.
@@ -451,6 +412,193 @@ export class CorrectionTimeAllocationService {
     if (baseAllocations.length !== allocationIds.length) return invalidCorrectionFact();
     const baseByKey = new Map(baseAllocations.map((row) => [pairKey(row), row]));
     if (baseByKey.size !== sourceSegments.length) return invalidCorrectionFact();
+
+    return { sourceSegments, postedSources, baseByKey };
+  }
+
+  // 完结后只承认原时段上的实际到离。用原分摊规则合计同人的全部有效段，
+  // 逐分类汇总后再取整。其余人的每一项必须与冲回值相抵，不能靠整场净额判定。
+  async completedHours(
+    tx: Tx,
+    activityId: string,
+    change: CorrectionChangeSet,
+    people: ReadonlyMap<string, string>,
+    entries: readonly {
+      participationIdentityId: string;
+      categoryCode: string;
+      entryTypeCode: string;
+      secondsDelta: number;
+    }[],
+  ): Promise<Map<string, number>> {
+    const hours = new Map<string, number>();
+    const requested = new Map(change.segments.map((row) => [pairKey(row), row]));
+    const allocations = new Map(
+      (change.allocations ?? []).map((row) => [pairKey(row), row] as const),
+    );
+    const affected = new Set(change.segments.map((row) => row.participationIdentityId));
+    const elapsedDelta = new Map<string, number>();
+    const totals = new Map<string, { quantum: number; policy: string; ms: Map<string, bigint> }>();
+    const spans: { member: string; start: number; end: number }[] = [];
+    const { sourceSegments, baseByKey } = await this.currentSources(tx, { activityId });
+    for (const source of sourceSegments) {
+      const key = pairKey(source);
+      const id = source.participationIdentityId;
+      const member = people.get(id);
+      const edit = requested.get(key);
+      const start = edit?.checkInAt ?? source.checkInAt;
+      const end = edit?.checkOutAt ?? source.checkOutAt;
+      if (!member || !end || end <= start) return invalidCorrectionFact();
+      spans.push({ member, start: start.getTime(), end: end.getTime() });
+      if (!affected.has(id)) continue;
+      const base = baseByKey.get(key);
+      if (
+        !base ||
+        base.sourceSegmentId !== source.id ||
+        base.sourceSegmentRevision !== source.revision
+      )
+        return invalidCorrectionFact();
+      const policy = timePolicyVersionDocument(base.policyVersion);
+      const quantum = policy.definition.rounding.quantumSeconds;
+      const total = totals.get(id) ?? {
+        quantum,
+        policy: base.policyVersionId,
+        ms: new Map<string, bigint>(),
+      };
+      if (total.policy !== base.policyVersionId || total.quantum !== quantum)
+        return invalidCorrectionFact();
+      let slices = canonicalStoredSlices(base.slices);
+      if (edit) {
+        const allocation = allocations.get(key);
+        if (
+          !allocation ||
+          allocation.baseAllocationRevisionId !== base.id ||
+          allocation.baseSegmentRevisionId !== source.id ||
+          edit.resultCode !== 'valid' ||
+          !closedSpanHours(start, end).eq(edit.serviceHours) ||
+          !source.checkOutAt
+        )
+          return invalidCorrectionFact();
+        const delta =
+          end.getTime() -
+          start.getTime() -
+          (source.checkOutAt.getTime() - source.checkInAt.getTime());
+        if (!delta) return invalidCorrectionFact();
+        elapsedDelta.set(id, (elapsedDelta.get(id) ?? 0) + delta);
+        const original = slices;
+        slices = this.resolveSlices({
+          allocation,
+          base,
+          policy: policy.definition,
+          pending: edit,
+          zeroOnly: false,
+        });
+        // 时间更正只移动与原到离相接的边界。即使原政策可手工分摊，
+        // 分类、内部切片及未覆盖区间也不能另行重排。
+        const oldStart = source.checkInAt.toISOString();
+        const oldEnd = source.checkOutAt.toISOString();
+        if (
+          slices.length !== original.length ||
+          slices.some((slice, index) => {
+            const prior = original[index];
+            return (
+              slice.categoryCode !== prior.categoryCode ||
+              slice.intervalKindCode !== prior.intervalKindCode ||
+              slice.startAt !==
+                (prior.startAt === oldStart ? start.toISOString() : prior.startAt) ||
+              slice.endAt !== (prior.endAt === oldEnd ? end.toISOString() : prior.endAt)
+            );
+          })
+        )
+          return invalidCorrectionFact();
+        requested.delete(key);
+      }
+      for (const slice of slices) {
+        const duration = BigInt(Date.parse(slice.endAt) - Date.parse(slice.startAt));
+        total.ms.set(slice.categoryCode, (total.ms.get(slice.categoryCode) ?? 0n) + duration);
+      }
+      totals.set(id, total);
+    }
+    if (requested.size !== 0 || [...elapsedDelta.values()].some((delta) => delta === 0))
+      return invalidCorrectionFact();
+    spans.sort((a, b) => compareText(a.member, b.member) || a.start - b.start);
+    for (let index = 1; index < spans.length; index++) {
+      const prior = spans[index - 1];
+      const next = spans[index];
+      if (prior.member === next.member && prior.end > next.start) return invalidCorrectionFact();
+    }
+    const neighbors = new Map<string, number>();
+    const pending = new Set<string>();
+    for (const id of affected)
+      for (const category of TIME_SETTLEMENT_CATEGORIES)
+        pending.add(JSON.stringify([id, category]));
+    for (const entry of entries) {
+      const id = entry.participationIdentityId;
+      const key = JSON.stringify([id, entry.categoryCode]);
+      const total = totals.get(id);
+      if (!total) {
+        neighbors.set(key, (neighbors.get(key) ?? 0) + entry.secondsDelta);
+        continue;
+      }
+      if (entry.entryTypeCode !== 'credit') continue;
+      const seconds = roundTimeSettlementMilliseconds(
+        total.ms.get(entry.categoryCode) ?? 0n,
+        total.quantum,
+      );
+      if (!pending.delete(key) || entry.secondsDelta !== seconds) return invalidCorrectionFact();
+      if (entry.categoryCode === 'volunteer_service')
+        hours.set(id, new Prisma.Decimal(seconds).div(3600).toDecimalPlaces(2).toNumber());
+    }
+    if (pending.size || [...neighbors.values()].some((net) => net !== 0))
+      return invalidCorrectionFact();
+    return hours;
+  }
+
+  async prepare(
+    tx: Tx,
+    input: {
+      applicationId: string;
+      correctionManifestId: string;
+      activityId: string;
+      settlementRunId: string;
+      rootManifestId: string;
+      baseSettlementVersionId: string;
+      settlementVersionId: string;
+      postingBatchId: string;
+      changeSet: CorrectionChangeSet;
+      calculatedBuckets: readonly unknown[];
+    },
+  ): Promise<CorrectionTimeAllocationPreparation> {
+    if (input.changeSet.schemaVersion !== 3 || !input.changeSet.allocations)
+      return invalidCorrectionFact();
+
+    const pendingSegments = await tx.correctionPendingSegmentRevision.findMany({
+      where: { applicationId: input.applicationId, activityId: input.activityId },
+      orderBy: [{ participationIdentityId: 'asc' }, { segmentKey: 'asc' }],
+      select: {
+        id: true,
+        participationIdentityId: true,
+        segmentKey: true,
+        baseRevisionId: true,
+        baseRevisionNumber: true,
+        targetRevisionNumber: true,
+        checkInAt: true,
+        checkOutAt: true,
+        resultCode: true,
+        serviceHours: true,
+      },
+    });
+    if (
+      pendingSegments.length !== input.changeSet.segments.length ||
+      pendingSegments.length !== input.changeSet.allocations.length
+    )
+      return invalidCorrectionFact();
+
+    const allocationsByKey = new Map(
+      input.changeSet.allocations.map((allocation) => [pairKey(allocation), allocation]),
+    );
+    if (allocationsByKey.size !== pendingSegments.length) return invalidCorrectionFact();
+
+    const { sourceSegments, postedSources, baseByKey } = await this.currentSources(tx, input);
 
     const attachmentIds = [
       ...new Set(input.changeSet.allocations.flatMap((row) => row.evidenceAttachmentIds)),

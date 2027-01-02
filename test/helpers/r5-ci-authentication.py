@@ -17,13 +17,19 @@ import subprocess
 import time
 from urllib.parse import quote
 from r5_ci_resources import memory_admission
-from migration_inventory import migration_install_sql
+from migration_inventory import migration_install_sql, verified_migration_sources
 
 PG_IMAGE_REF = 'postgres@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea'
 NODE_IMAGE = 'node@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413'
 DB = 'app_test_r5_setmat_20261029_q1'
 ROLES = ['r5_boundary_owner_h7c6', 'r5_boundary_caller_h7c6', 'r5_mat_writer_20261029_q1',
          'r5_human_queue_login_20261030_q1', 'r5_untrusted_caller_login_20261030_q1']
+REVIEW_EXECUTOR = 'r5_review_executor_20270101'
+REVIEW_MIGRATION = '20270101031900_trusted_correction_review'
+REVIEW_MIGRATION_SHA256 = 'c8590597a13a0a1fd57b2ecdf8e8d762dfbbc49473a3833f87dd9e5576d85773'
+REVIEW_INSTALL_SOURCE_DIGESTS = {
+    'a0ce87787d753a793ae6017f04300aeae94ad336bb080a6d76188fc7295abacd': 182,
+}
 DOCKER = ['docker', '--host=unix:///var/run/docker.sock']
 # The original combined 3.5GiB fixture ceiling is unchanged. PG now has room
 # for schema/data/WAL; Node's smaller share still bounds each serial Jest run.
@@ -140,7 +146,7 @@ def resolve_pg_image_id():
 
 def pg_exit_evidence(container, stem):
     # Read Docker metadata only. No database connection, credentials or restart.
-    evidence = {'status': 'UNKNOWN'}
+    evidence: dict[str, object] = {'status': 'UNKNOWN'}
     try:
         result = docker(['inspect', '--format', '{{json .State}}', container],
                         stem, cleanup=True, timeout=5, allow=True, persist=False)
@@ -177,6 +183,206 @@ def query(text, stem, **kw):
     return json.loads(sql('BEGIN READ ONLY; SET LOCAL search_path=pg_catalog;\n' + text + '\nCOMMIT;', stem, **kw).stdout)
 
 
+def fixture_identity(stem: str, *, original=None, executor_oid=None, cleanup=False) -> dict:
+    # Count every non-system identity in this fresh initdb, not just r5_*.
+    # P and U are sealed here, before temporary authentication or after sealing.
+    data = query(f"""
+        WITH roles AS (
+          SELECT oid, rolname,
+            NOT (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication
+                 OR rolbypassrls) AND rolpassword IS NULL AND rolconnlimit = -1
+            AND rolinherit = (rolname = '{ROLES[3]}')
+            AND (rolname <> '{REVIEW_EXECUTOR}' OR rolvaliduntil IS NULL) AS sealed
+          FROM pg_authid WHERE oid >= 16384 OR (oid <> 10 AND left(rolname, 3) <> 'pg_')
+        )
+        SELECT jsonb_build_object(
+          'database', current_database(),
+          'databaseOid', (SELECT oid::bigint FROM pg_database WHERE datname = current_database()),
+          'cluster', (SELECT system_identifier::text FROM pg_control_system()),
+          'roles', (SELECT jsonb_object_agg(rolname, oid::bigint) FROM roles),
+          'sealed', current_setting('server_version_num')::int BETWEEN 160000 AND 169999
+            AND current_user = 'postgres' AND session_user = current_user
+            AND (SELECT bool_and(sealed) FROM roles)
+            AND NOT EXISTS (SELECT FROM pg_db_role_setting WHERE setrole IN (SELECT oid FROM roles)),
+          'edges', (SELECT jsonb_agg(jsonb_build_array(roleid::bigint, member::bigint,
+                      admin_option, set_option, inherit_option, grantor::bigint) ORDER BY member)
+                    FROM pg_auth_members WHERE roleid IN (SELECT oid FROM roles)
+                    OR member IN (SELECT oid FROM roles) OR grantor IN (SELECT oid FROM roles)));
+    """, stem, cleanup=cleanup, persist=False)
+    roles = data['roles']
+    expected = ROLES if original is None else [*ROLES, REVIEW_EXECUTOR]
+    if (data.pop('sealed') is not True or data['database'] != DB
+            or not re.fullmatch(r'[1-9][0-9]{0,19}', data['cluster'])
+            or data['cluster'] in ('7695840193603043362', '7702954905055002659')
+            or set(roles) != set(expected) or len(set(roles.values())) != len(expected)
+            or any(type(i) is not int or not 16384 <= i <= 4294967295
+                   for i in [data['databaseOid'], *roles.values()])):
+        raise RuntimeError('FIXTURE_IDENTITY_REJECTED')
+    edges = [[roles[ROLES[1]], roles[name], False, True, name == ROLES[3], 10]
+             for name in ROLES[3:]]
+    if data.pop('edges') != sorted(edges, key=lambda edge: edge[1]):
+        raise RuntimeError('FIXTURE_MEMBERSHIP_REJECTED')
+    if original is not None:
+        oid = roles[REVIEW_EXECUTOR] if executor_oid is None else executor_oid
+        if data != {**original, 'roles': {**original['roles'], REVIEW_EXECUTOR: oid}}:
+            raise RuntimeError('FIXTURE_IDENTITY_CHANGED')
+    return data
+
+
+def provision_review_executor(identity: dict, install: str, expected_sources: list) -> int:
+    # migration_install_sql already validates the complete source inventory.
+    # Independently determine the expected manifest from that verified checkout
+    # source, never from the manifest under test, then parse each echo boundary
+    # and pin its raw bytes, directory, order and whole concatenation to the
+    # exact reviewed 182 sources.
+    if (env.get('GITHUB_ACTIONS') != 'true' or not args.regressions
+            or args.regression_shard not in ('d7', 'remaining')):
+        raise RuntimeError('REVIEW_FIXTURE_SCOPE_REJECTED')
+    if (not isinstance(expected_sources, list) or not expected_sources
+            or any(not isinstance(source, dict) or set(source) != {'name', 'sha256'}
+                   or not isinstance(source['name'], str)
+                   or not re.fullmatch(r'[0-9]{14}_[a-z0-9_]+', source['name'])
+                   or not isinstance(source['sha256'], str)
+                   or not re.fullmatch(r'[a-f0-9]{64}', source['sha256'])
+                   for source in expected_sources)
+            or any(expected_sources[i]['name'] >= expected_sources[i + 1]['name']
+                   for i in range(len(expected_sources) - 1))):
+        raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
+    expected_digest = hashlib.sha256(json.dumps(
+        expected_sources, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+    expected_count = REVIEW_INSTALL_SOURCE_DIGESTS.get(expected_digest)
+    if expected_count is None or len(expected_sources) != expected_count:
+        raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
+    if expected_sources[-1] != {'name': REVIEW_MIGRATION, 'sha256': REVIEW_MIGRATION_SHA256}:
+        raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
+    matches = list(re.finditer(r'(?m)^\\echo ([0-9]{14}_[a-z0-9_]+)\n', install))
+    if not matches or matches[0].start() != 0:
+        raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
+    sources = []
+    segments = []
+    for index, match in enumerate(matches):
+        name = match.group(1)
+        if index + 1 < len(matches):
+            next_start = matches[index + 1].start()
+            if next_start <= match.end() or install[next_start - 1] != '\n':
+                raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
+            sql_text = install[match.end():next_start - 1]
+        else:
+            sql_text = install[match.end():]
+        if not sql_text:
+            raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
+        sources.append({'name': name,
+                        'sha256': hashlib.sha256(sql_text.encode('utf-8')).hexdigest()})
+        segments.append((name, sql_text))
+    if ('\n'.join('\\echo ' + name + '\n' + sql_text for name, sql_text in segments) != install
+            or any(sources[i]['name'] >= sources[i + 1]['name']
+                   for i in range(len(sources) - 1))):
+        raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
+    source_digest = hashlib.sha256(json.dumps(
+        sources, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+    if sources != expected_sources or source_digest != expected_digest:
+        raise RuntimeError('REVIEW_INSTALL_SOURCE_REJECTED')
+    sql(f'CREATE ROLE {REVIEW_EXECUTOR} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB '
+        'NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;', 'sealed-review-executor')
+    oid = fixture_identity('executor-identity', original=identity)['roles'][REVIEW_EXECUTOR]
+    # psql -qAt prints a raw SQL boolean as t/f, which json.loads rejects.
+    # Serialize the check as JSON so query() keeps its strict JSON contract;
+    # never coerce arbitrary non-empty text into a truth value.
+    empty = query(f"""
+        SELECT to_jsonb(
+          NOT EXISTS (SELECT FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
+                      AND refobjid = {oid})
+          AND NOT has_schema_privilege({oid}::oid, 'public', 'CREATE')
+          AND has_schema_privilege({oid}::oid, 'public', 'USAGE')
+        );
+    """, 'executor-empty')
+    if type(empty) is not bool or empty is not True:
+        raise RuntimeError('REVIEW_EXECUTOR_NOT_EMPTY')
+    return oid
+
+
+def verify_review_install(identity: dict, executor_oid: int, *, cleanup=False) -> None:
+    stage = 'closeout' if cleanup else 'installed'
+    fixture_identity(stage + '-identity', original=identity, executor_oid=executor_oid,
+                     cleanup=cleanup)
+    # Only catalog reads as bootstrap. The original C preflight, independently
+    # compiled catalogs and authenticated P/U transactions remain mandatory.
+    actual = query(f"""
+        WITH r AS (SELECT oid FROM pg_roles WHERE rolname = '{REVIEW_EXECUTOR}'),
+        v AS (SELECT oid, relowner, relname, relacl, reloptions FROM pg_class
+              WHERE relnamespace = 'public'::regnamespace AND relkind='v'
+              AND relname IN ('r5_review_lookup','r5_review_append')),
+        f AS (SELECT oid, proowner, prosecdef, proacl FROM pg_proc WHERE oid =
+              'public.r5_review_completed(text,text,text,text,jsonb)'::regprocedure)
+        SELECT jsonb_build_object(
+          'confined', r.oid = {executor_oid} AND f.proowner = 10 AND NOT f.prosecdef
+            AND NOT has_function_privilege(r.oid,f.oid,'EXECUTE')
+            AND (SELECT count(*) FROM v WHERE relowner=r.oid)=2
+            AND NOT EXISTS (SELECT FROM v JOIN pg_attribute a ON a.attrelid=v.oid
+                WHERE a.attnum>0 AND (a.attisdropped OR a.attacl IS NOT NULL))
+            AND NOT EXISTS (SELECT FROM v WHERE NOT coalesce(reloptions @> ARRAY['security_barrier=true'],false)
+                OR (relname='r5_review_append' AND NOT coalesce(reloptions @> ARRAY['check_option=local'],false)))
+            AND NOT has_schema_privilege(r.oid, 'public', 'CREATE')
+            AND has_schema_privilege(r.oid, 'public', 'USAGE')
+            AND NOT EXISTS (
+              SELECT FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass
+              AND d.refobjid = r.oid AND NOT (
+                d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND (
+                  (d.deptype = 'o' AND d.classid = 'pg_class'::regclass AND d.objid IN (SELECT oid FROM v)
+                   AND d.objsubid = 0) OR
+                  (d.deptype = 'a' AND d.classid = 'pg_class'::regclass AND d.objsubid > 0))))
+            AND NOT EXISTS (
+              SELECT FROM pg_class t WHERE t.relnamespace = 'public'::regnamespace
+              AND t.relkind IN ('r','v','m','p','f')
+              AND has_table_privilege(r.oid, t.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')),
+          'views', (SELECT jsonb_agg(jsonb_build_array(v.relname, g.grantee::bigint, g.grantor::bigint,
+                        g.privilege_type, g.is_grantable) ORDER BY v.relname)
+                    FROM v CROSS JOIN LATERAL aclexplode(v.relacl) g),
+          'execute', (SELECT jsonb_agg(jsonb_build_array(g.grantee::bigint, g.grantor::bigint,
+                         g.privilege_type, g.is_grantable) ORDER BY g.grantee)
+                      FROM aclexplode(f.proacl) g),
+          'clients', (SELECT bool_and(
+              has_function_privilege(c.oid, f.oid, 'EXECUTE') = (c.rolname = '{ROLES[3]}')
+              AND NOT pg_has_role(c.oid, r.oid, 'SET')
+              AND NOT has_any_column_privilege(c.oid, 'public."AttendanceCorrectionStep"', 'SELECT,INSERT,UPDATE,REFERENCES')
+              AND NOT has_table_privilege(c.oid, 'public."AttendanceCorrectionStep"', 'DELETE,TRUNCATE,TRIGGER')
+              AND NOT has_any_column_privilege(c.oid, 'public.member_organization_memberships', 'SELECT,INSERT,UPDATE,REFERENCES')
+              AND NOT has_any_column_privilege(c.oid, 'public."Member"', 'UPDATE')
+              AND NOT has_any_column_privilege(c.oid, 'public."User"', 'UPDATE')
+              AND NOT has_any_column_privilege(c.oid, 'public."Organization"', 'UPDATE'))
+            FROM pg_roles c WHERE c.rolname IN ('{ROLES[1]}','{ROLES[3]}','{ROLES[4]}')),
+          'columns', (SELECT jsonb_agg(jsonb_build_array(t.relname, a.attname, g.privilege_type,
+                        g.grantee = r.oid AND g.grantor = t.relowner AND NOT g.is_grantable
+                        AND t.relnamespace = 'public'::regnamespace AND NOT a.attisdropped))
+            FROM pg_attribute a JOIN pg_class t ON t.oid = a.attrelid
+            CROSS JOIN LATERAL aclexplode(a.attacl) g
+            WHERE g.grantee = r.oid OR (g.grantee = 0 AND t.relnamespace = 'public'::regnamespace)))
+        FROM r, f;
+    """, stage + '-executor-access', cleanup=cleanup, persist=False)
+    reads = {
+        'Member': 'id status deletedAt',
+        'User': 'id memberId status deletedAt',
+        'Organization': 'id status deletedAt',
+        'member_organization_memberships': 'memberId organizationId membershipType status deletedAt startedAt endedAt',
+        'AttendanceCorrectionStep': 'correctionRequestId baseSettlementVersionId activityId settlementRunId '
+                                    'baseClosureRevision requestVersion previousVersion previousAction stageCode '
+                                    'actionCode runStatus actorUserId actorMemberId operationHash note createdAt',
+    }
+    columns = [[table, col, 'SELECT', True] for table, fields in reads.items() for col in fields.split()]
+    columns += [[table, 'id', 'UPDATE', True] for table in
+                ('Member', 'User', 'Organization')]
+    columns += [['AttendanceCorrectionStep', col, 'INSERT', True]
+                for col in reads['AttendanceCorrectionStep'].split()]
+    queue_oid = identity['roles'][ROLES[3]]
+    execute = [[queue_oid, 10, 'EXECUTE', False]]
+    views = [['r5_review_append', queue_oid, executor_oid, 'INSERT', False],
+             ['r5_review_lookup', queue_oid, executor_oid, 'SELECT', False]]
+    if (actual['confined'] is not True or actual['clients'] is not True
+            or actual['views'] != views or actual['execute'] != execute
+            or sorted(actual['columns'] or []) != sorted(columns)):
+        raise RuntimeError('REVIEW_EXECUTOR_SCOPE_REJECTED')
+
+
 def probe(data, stem, **kw):
     # A separate container shares ONLY this new PG's isolated network namespace.
     return docker(['exec', '-i', app_cid, 'node', '-r', './node_modules/ts-node/register/transpile-only',
@@ -191,7 +397,9 @@ def authenticated(role, password, db, text, stem, allow=False):
                   text=command, allow=allow, timeout=10)
 
 
+review_binding = None
 try:
+    review_binding = None
     assert PG_MEMORY_BYTES + NODE_MEMORY_BYTES == FIXTURE_MEMORY_BUDGET_BYTES
     assert PG_DATA_TMPFS_BYTES < PG_MEMORY_BYTES
     assert 0 < PG_MIN_WAL_BYTES <= PG_MAX_WAL_BYTES < PG_DATA_TMPFS_BYTES
@@ -284,11 +492,17 @@ try:
                          for option, value in [('SET', 'TRUE'), ('INHERIT', inherit), ('ADMIN', 'FALSE')])
     roles_sql.extend(['COMMIT;'])
     sql('\n'.join(roles_sql), 'sealed-roles')
-    identity = query("SELECT jsonb_build_object('database',current_database(),'databaseOid',(SELECT oid::bigint FROM pg_database WHERE datname=current_database()),'cluster',(SELECT system_identifier::text FROM pg_control_system()),'roles',(SELECT jsonb_object_agg(rolname,oid::bigint) FROM pg_roles WHERE rolname LIKE 'r5_%'));", 'identity')
-    assert identity['database'] == DB and identity['cluster'] not in ['7695840193603043362', '7702954905055002659']
+    identity = fixture_identity('identity')
     save('IDENTITY.json', identity)
     install = migration_install_sql(repo)
+    expected_sources = verified_migration_sources(repo)
+    executor_oid = provision_review_executor(identity, install, expected_sources)
+    review_binding = (identity, executor_oid)
+    receipt['reviewExecutor'] = {'name': REVIEW_EXECUTOR, 'oid': executor_oid, 'initiallyEmpty': True}
+    save('REVIEW-EXECUTOR.json', receipt['reviewExecutor'])
     sql(install, 'install-migrations', timeout=80)
+    verify_review_install(identity, executor_oid)
+    receipt['reviewScopeVerified'] = True
     negative = sql('\\set VERBOSITY verbose\nSET ROLE ' + ROLES[1] + '; SELECT public.r5_correction_boundary_preflight();', 'default-null', allow=True)
     assert negative.returncode == 3 and '55000: materialization catalog pins are not bound' in negative.stderr
     app_cid = docker(['run', '--detach', '--pull=never', '--name', name + '-app', '--label', label,
@@ -407,7 +621,9 @@ except BaseException as error:
     receipt.update(status='FAIL', error={'type': type(error).__name__, 'safeReason': clean(str(error))},
                    elapsedSeconds=time.monotonic() - started)
 finally:
-    cleanup = {'status': 'NOT_CREATED', 'phase': 'RESOLVE_CREATE'}
+    review_failed = False
+    review_failure = None
+    cleanup: dict[str, object] = {'status': 'NOT_CREATED', 'phase': 'RESOLVE_CREATE'}
     try:
         # Resolve a timed-out Docker create before deciding that nothing ran.
         if not cid:
@@ -435,6 +651,16 @@ finally:
             state = query("SELECT jsonb_build_object('rolesSealed',(SELECT bool_and(NOT rolcanlogin AND rolpassword IS NULL) FROM pg_authid WHERE rolname LIKE 'r5_%'),'otherClients',(SELECT count(*) FROM pg_stat_activity WHERE backend_type='client backend' AND pid<>pg_backend_pid()),'prepared',(SELECT count(*) FROM pg_prepared_xacts));", 'independent-closeout', cleanup=True)
             cleanup['observedState'] = state
             assert state['rolesSealed'] and state['otherClients'] == state['prepared'] == 0
+            if review_binding is not None:
+                # A failed independent check must not prevent destroying this
+                # disposable cluster or allow disposal to hide a failed check.
+                try:
+                    verify_review_install(*review_binding, cleanup=True)
+                    state['reviewVerified'] = True
+                except Exception as error:
+                    review_failed = True
+                    review_failure = {'type': type(error).__name__, 'safeReason': clean(str(error))}
+                    state['reviewVerified'] = False
             cleanup['phase'] = 'STOP_PG'
             docker(['exec', '--user', 'postgres', cid, 'pg_ctl', '-D', '/var/lib/postgresql/data', '-m', 'fast', '-w', '-t', '10', 'stop'], 'pg-normal-stop', cleanup=True, timeout=15, allow=True)
             exited = docker(['wait', cid], 'pg-wait', cleanup=True, timeout=10)
@@ -450,6 +676,8 @@ finally:
             left = docker(['volume', 'ls', '--quiet', '--filter', 'label=' + label], 'no-socket-volumes', cleanup=True).stdout.strip()
             assert not left
             cleanup['ephemeralSocketVolumesRemaining'] = 0
+        if review_failed:
+            cleanup.update(status='FAIL_REVIEW_CLOSEOUT', resourceDisposal='CONFIRMED')
     except BaseException as error:
         cleanup.update(status='UNKNOWN_REQUIRES_INSPECTION_NO_REPLAY', type=type(error).__name__, safeReason=clean(str(error)))
         if cid:
@@ -467,6 +695,17 @@ finally:
                     cleanup['resourceDisposal'] = 'CONFIRMED' if not left and not volumes else 'UNKNOWN'
                 except Exception:
                     cleanup['resourceDisposal'] = 'UNKNOWN'
+    if cleanup['status'] != 'PASS':
+        receipt['status'] = 'FAIL'
+        if not receipt.get('error'):
+            if review_failure is not None:
+                receipt['error'] = review_failure
+            elif cleanup.get('safeReason'):
+                receipt['error'] = {'type': str(cleanup.get('type', 'RuntimeError')),
+                                    'safeReason': clean(str(cleanup['safeReason']))}
+            else:
+                receipt['error'] = {'type': 'RuntimeError',
+                                    'safeReason': str(cleanup['status'])}
     save('CLEANUP.json', cleanup)
     receipt['cleanup'] = cleanup
     save('RESULT.json', receipt)

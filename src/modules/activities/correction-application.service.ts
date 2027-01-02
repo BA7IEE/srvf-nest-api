@@ -1,3 +1,13 @@
+import { NotificationOutboxService } from '../notifications/notification-outbox.service';
+import {
+  NOTIFICATION_CHANNEL_IN_APP,
+  NOTIFICATION_CHANNEL_WECOM,
+  NOTIFICATION_TYPE_ATTENDANCE_RESULT,
+  OUTBOX_EVENT_TARGETED_NOTIFICATION,
+  OUTBOX_PAYLOAD_VERSION,
+} from '../notifications/notification.constants';
+import { freezeRegistrationRoster } from './activity-recipient-freeze';
+import { closedSpanHours } from './settlement-manual-hours-policy';
 import { HumanCorrectionItemAuthority } from './human-correction-item-authority';
 import {
   lockHumanCorrectionJob,
@@ -43,14 +53,29 @@ import {
   CorrectionTimeAllocationService,
   type CorrectionTimeAllocationProofPrevalidation,
 } from './correction-time-allocation.service';
-import { ActivityTimeCorrectionAccessService } from './activity-time-correction-access.service';
+import {
+  appendCorrectionStep,
+  approvedTrail,
+  assertCorrectionReviewer,
+  pendingStage,
+  readCorrectionSteps,
+  returnedTo,
+  reviewFingerprint,
+} from './correction-steps';
+import {
+  ActivityTimeCorrectionAccessService,
+  lockCorrectionIdentity,
+} from './activity-time-correction-access.service';
 import {
   parseCorrectionChangeSet,
   serializeCorrectionChangeSetForHash,
   type CorrectionChangeSet,
   type CorrectionSegmentChange,
 } from './correction-change-set';
-import { evaluateCorrectionReviewSeparation } from './correction-review-separation';
+import {
+  evaluateCorrectionReviewSeparation,
+  requiresTwoCorrectionReviews,
+} from './correction-review-separation';
 import {
   beginCorrectionWritePhase,
   materializeCorrectionWritePhase,
@@ -353,6 +378,7 @@ export interface CorrectionApplyResult {
 }
 
 interface LockedRun {
+  activityStatusCode: string;
   id: string;
   statusCode: string;
   currentSubmittedVersion: number | null;
@@ -463,6 +489,86 @@ interface ReplacementDayRow {
   stableOrderKey: string;
 }
 
+// 完结后只受理有到离事实的时间差额。历史已生效操作仍可按原键核对。
+function assertCompletedTimeRequest(type: string, changes: CorrectionChangeSet) {
+  if (type !== 'time' || changes.schemaVersion !== 3 || !changes.segments.length)
+    throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+}
+
+// 受控物化只能写无迟到、早退标记的新段，完结后的时间更正又不能改人员标记。
+// 在已锁活动的事务里，只查本次改动的有效原段。旧账成功回执不走这条写入校验。
+async function assertUnflaggedCorrection(
+  tx: PrismaTx,
+  activityId: string,
+  changes: CorrectionChangeSet,
+) {
+  const invalid = () => new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+  const allocations = changes.allocations;
+  if (!allocations || allocations.length !== changes.segments.length) throw invalid();
+  const rows = await tx.$queryRaw<
+    Array<{
+      allocationId: string;
+      segmentId: string;
+      participationIdentityId: string;
+      segmentKey: string;
+      lateFlag: boolean;
+      earlyLeaveFlag: boolean;
+      checkInAt: Date;
+      checkOutAt: Date | null;
+      startAt: Date;
+      endAt: Date;
+      lateGraceMinutes: unknown;
+      earlyLeaveThresholdMinutes: unknown;
+    }>
+  >`
+    SELECT a.id AS "allocationId", s.id AS "segmentId", s."participationIdentityId", s."segmentKey",
+           s."lateFlag", s."earlyLeaveFlag", s."checkInAt", s."checkOutAt", act."startAt", act."endAt",
+           frozen.item->'lateGraceMinutes' AS "lateGraceMinutes",
+           frozen.item->'earlyLeaveThresholdMinutes' AS "earlyLeaveThresholdMinutes"
+      FROM "ParticipantTimeAllocationRevision" a
+      JOIN "ParticipantServiceSegmentRevision" s ON s.id = a."sourceSegmentId"
+      JOIN "Activity" act ON act.id = a."activityId"
+      JOIN "ActivityRuleSnapshot" snap ON snap.id = a."ruleSnapshotId"
+        AND snap."activityId" = a."activityId" AND snap."snapshotHash" = a."ruleSnapshotHash"
+      LEFT JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(snap."resolvedConfig"->'sessions') = 'array'
+             THEN snap."resolvedConfig"->'sessions' ELSE '[]'::jsonb END
+      ) AS frozen(item) ON frozen.item->>'sessionId' = a."sessionId"
+     WHERE a."activityId" = ${activityId}
+       AND a.id = ANY(${allocations.map((row) => row.baseAllocationRevisionId)}::text[])
+       AND ${effectiveCorrectionAllocation}
+     ORDER BY s.id FOR SHARE OF s
+  `;
+  const byId = new Map(rows.map((row) => [row.allocationId, row]));
+  if (rows.length !== allocations.length || byId.size !== allocations.length) throw invalid();
+  // 每个场次都在发布时校验的活动起止范围内。受限连接不读场次表，改用活动
+  // 起止和原场次冻结的宽限作保守判断。签到提前或签退延后不会新增标记。
+  const within = (ms: number, minutes: unknown) =>
+    typeof minutes === 'number' &&
+    Number.isInteger(minutes) &&
+    minutes >= 0 &&
+    minutes <= 60 &&
+    ms <= minutes * 60_000;
+  for (const [index, edit] of changes.segments.entries()) {
+    const allocation = allocations[index]; // V3 解析时两组均按同一身份、段键排序。
+    const base = byId.get(allocation.baseAllocationRevisionId);
+    if (
+      !base ||
+      base.segmentId !== allocation.baseSegmentRevisionId ||
+      base.participationIdentityId !== edit.participationIdentityId ||
+      base.segmentKey !== edit.segmentKey ||
+      !base.checkOutAt ||
+      base.lateFlag !== false ||
+      base.earlyLeaveFlag !== false ||
+      (edit.checkInAt > base.checkInAt &&
+        !within(+edit.checkInAt - +base.startAt, base.lateGraceMinutes)) ||
+      (edit.checkOutAt < base.checkOutAt &&
+        !within(+base.endAt - +edit.checkOutAt, base.earlyLeaveThresholdMinutes))
+    )
+      throw invalid();
+  }
+}
+
 @Injectable()
 export class CorrectionApplicationService {
   constructor(
@@ -484,6 +590,7 @@ export class CorrectionApplicationService {
     @Optional()
     @Inject(HUMAN_CORRECTION_BACKGROUND_BUDGET)
     private readonly backgroundBudget?: HumanCorrectionBackgroundBudget,
+    @Optional() private readonly outbox?: NotificationOutboxService,
   ) {}
 
   // =========================================================================
@@ -532,19 +639,35 @@ export class CorrectionApplicationService {
     return await this.prisma.$transaction(async (tx) => {
       const activity = await this.lockActivity(tx, input.activityId);
       const run = await this.lockRun(tx, input.activityId);
+      const completed = requiresTwoCorrectionReviews(run.activityStatusCode);
+      if (completed) {
+        if (!options?.human) throw new BizException(BizCode.RBAC_FORBIDDEN);
+        await this.lockSubmitter(tx, currentUser);
+      }
+      const completedBaseId = completed
+        ? changeSet.timeCorrection?.baseSettlementVersionId
+        : undefined;
       let actor = options?.human
         ? await this.humanAccess.authorizeSubmission(
             tx,
             currentUser,
             input.activityId,
             changeSet.schemaVersion,
+            completedBaseId,
           )
         : currentUser;
 
+      if (completed && actor.memberId !== currentUser.memberId)
+        throw new BizException(BizCode.FORBIDDEN);
       // 🔴 幂等**必须排在状态闸之前**:重放请求打过来时 run 早已被第一次提交推到
       //    `correction_open`,先判状态会把一次合法重放判成非法(与第三/四/六刀同一处置)。
       const replay = await this.findRequestByOperationKey(tx, input);
-      if (replay !== null) return { ...toSubmitResult(replay), replayed: true };
+      if (replay !== null) {
+        const receipt = completed
+          ? await this.submissionReceipt(tx, replay, actor)
+          : toSubmitResult(replay);
+        return { ...receipt, replayed: true };
+      }
 
       if (!CORRECTION_SUBMITTABLE_RUN_STATUSES.includes(run.statusCode)) {
         throw new BizException(BizCode.CORRECTION_SUBMIT_RUN_STATUS_INVALID);
@@ -555,6 +678,7 @@ export class CorrectionApplicationService {
       if (baseVersion === null) {
         throw new BizException(BizCode.CORRECTION_SUBMIT_BASE_VERSION_INVALID);
       }
+      if (completed) assertCompletedTimeRequest(input.requestTypeCode, changeSet);
       this.assertContributionCorrectionWrite(baseVersion, changeSet);
       await this.assertContributionRequestedPoints(tx, baseVersion, changeSet);
       const activeClosure = await this.readActiveClosure(tx, input.activityId);
@@ -571,6 +695,8 @@ export class CorrectionApplicationService {
           changeSet.timeCorrection,
         );
         const baseResults = await this.readBaseResults(tx, baseVersion.id);
+        if (completed)
+          await this.checkCompletedFacts(tx, input, changeSet, baseResults, contents, baseVersion);
         if (
           changeSet.schemaVersion !== 3 &&
           !contents.changed &&
@@ -591,7 +717,25 @@ export class CorrectionApplicationService {
         changeSet.schemaVersion === 2 &&
         (await this.checkCorrectionEvidenceDeclarations(tx, input.activityId, input.attachmentIds))
       ) {
-        actor = await this.humanAccess.authorizeSubmission(tx, currentUser, input.activityId, 2);
+        actor = await this.humanAccess.authorizeSubmission(
+          tx,
+          currentUser,
+          input.activityId,
+          2,
+          completedBaseId,
+        );
+      }
+      if (completed) {
+        if (actor.memberId !== currentUser.memberId || baseVersion.id !== completedBaseId)
+          throw new BizException(BizCode.CORRECTION_BASE_VERSION_CHANGED);
+        actor = await this.humanAccess.authorizeSubmission(
+          tx,
+          currentUser,
+          input.activityId,
+          changeSet.schemaVersion,
+          baseVersion.id,
+        );
+        if (actor.memberId !== currentUser.memberId) throw new BizException(BizCode.FORBIDDEN);
       }
 
       const created = await this.createRequest(tx, {
@@ -602,6 +746,8 @@ export class CorrectionApplicationService {
         baseClosureRevision: activeClosure?.revision ?? 0,
         actorUserId: actor.id,
       });
+
+      if (completed) await appendCorrectionStep(tx, created, actor, undefined, this.humanItems);
 
       // 有开放更正 ⇒ run 进 `correction_open`(§3.19 九值闭集里它正为这一步存在)。
       await tx.attendanceSettlementRun.update({
@@ -659,12 +805,18 @@ export class CorrectionApplicationService {
       const activity = await this.lockActivity(tx, input.activityId);
       const run = await this.lockRun(tx, input.activityId);
       const previous = await this.lockRequest(tx, input.resubmittedFromRequestId);
+      const completed = requiresTwoCorrectionReviews(run.activityStatusCode);
+      if (completed) await this.lockSubmitter(tx, currentUser);
+      const completedBaseId = completed ? previous.baseSettlementVersionId : undefined;
       let actor = await this.humanAccess.authorizeSubmission(
         tx,
         currentUser,
         input.activityId,
         changeSet.schemaVersion,
+        completedBaseId,
       );
+      if (completed && actor.memberId !== currentUser.memberId)
+        throw new BizException(BizCode.FORBIDDEN);
       const resubmitInput: CorrectionSubmitInput = {
         ...input,
         requestHash: fingerprintMetricEnvelope('attendance-correction-resubmit-v1', {
@@ -688,7 +840,10 @@ export class CorrectionApplicationService {
         if (replay.resubmittedFromRequestId !== previous.id) {
           throw new BizException(BizCode.CORRECTION_OPERATION_KEY_CONFLICT);
         }
-        return { outcome: 'resubmitted' as const, ...toSubmitResult(replay), replayed: true };
+        const receipt = completed
+          ? await this.submissionReceipt(tx, replay, actor)
+          : toSubmitResult(replay);
+        return { outcome: 'resubmitted' as const, ...receipt, replayed: true };
       }
 
       if (
@@ -699,6 +854,11 @@ export class CorrectionApplicationService {
         throw new BizException(BizCode.CORRECTION_REVIEW_STATUS_INVALID);
       }
       if (previous.submittedByUserId !== actor.id) throw new BizException(BizCode.FORBIDDEN);
+      if (
+        completed &&
+        !returnedTo(previous, await readCorrectionSteps(tx, previous, this.humanItems), actor)
+      )
+        throw new BizException(BizCode.CORRECTION_REVIEW_STATUS_INVALID);
       if (previous.participationIdentityId !== input.participationIdentityId) {
         throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
       }
@@ -726,6 +886,7 @@ export class CorrectionApplicationService {
       if (baseVersion === null) {
         throw new BizException(BizCode.CORRECTION_SUBMIT_BASE_VERSION_INVALID);
       }
+      if (completed) assertCompletedTimeRequest(input.requestTypeCode, changeSet);
       this.assertContributionCorrectionWrite(baseVersion, changeSet);
       await this.assertContributionRequestedPoints(tx, baseVersion, changeSet);
       const activeClosure = await this.readActiveClosure(tx, input.activityId);
@@ -739,6 +900,8 @@ export class CorrectionApplicationService {
           changeSet.timeCorrection,
         );
         const baseResults = await this.readBaseResults(tx, baseVersion.id);
+        if (completed)
+          await this.checkCompletedFacts(tx, input, changeSet, baseResults, contents, baseVersion);
         if (
           changeSet.schemaVersion !== 3 &&
           !contents.changed &&
@@ -756,7 +919,25 @@ export class CorrectionApplicationService {
         changeSet.schemaVersion === 2 &&
         (await this.checkCorrectionEvidenceDeclarations(tx, input.activityId, input.attachmentIds))
       ) {
-        actor = await this.humanAccess.authorizeSubmission(tx, currentUser, input.activityId, 2);
+        actor = await this.humanAccess.authorizeSubmission(
+          tx,
+          currentUser,
+          input.activityId,
+          2,
+          completedBaseId,
+        );
+      }
+      if (completed) {
+        if (actor.memberId !== currentUser.memberId || baseVersion.id !== completedBaseId)
+          throw new BizException(BizCode.CORRECTION_BASE_VERSION_CHANGED);
+        actor = await this.humanAccess.authorizeSubmission(
+          tx,
+          currentUser,
+          input.activityId,
+          changeSet.schemaVersion,
+          baseVersion.id,
+        );
+        if (actor.memberId !== currentUser.memberId) throw new BizException(BizCode.FORBIDDEN);
       }
 
       // This is the point of no return for the old returned row.  Any later
@@ -773,6 +954,7 @@ export class CorrectionApplicationService {
         actorUserId: actor.id,
         resubmittedFromRequestId: previous.id,
       });
+      if (completed) await appendCorrectionStep(tx, created, actor, undefined, this.humanItems);
       const result: CorrectionSubmitResult = { ...toSubmitResult(created), replayed: false };
       await this.audit.logResubmit({
         ...result,
@@ -814,56 +996,95 @@ export class CorrectionApplicationService {
       const run = await this.lockRun(tx, anchor.activityId);
       const request = await this.lockRequest(tx, input.correctionRequestId);
       this.assertHumanExpectedActivityId(options, request);
-      const actor = options?.human
-        ? await this.humanAccess.authorizeReview(
-            tx,
-            currentUser,
-            anchor.activityId,
-            request.baseSettlementVersionId,
-          )
-        : currentUser;
-      const targetStatus = REVIEW_ACTION_TO_STATUS[input.actionCode];
+      const completed = requiresTwoCorrectionReviews(run.activityStatusCode);
+      if (completed && !options?.human) throw new BizException(BizCode.RBAC_FORBIDDEN);
+      const trail = completed ? await readCorrectionSteps(tx, request, this.humanItems) : null;
+      const stage = pendingStage(request, trail);
+      const note = input.note ?? null;
+      const expected = options?.expectedRequestVersion;
+      const retry =
+        trail && expected !== undefined
+          ? [trail.first, trail.final].find(
+              (step) =>
+                step &&
+                step.previousVersion === expected &&
+                step.actorUserId === currentUser.id &&
+                step.actorMemberId === currentUser.memberId &&
+                step.actionCode === input.actionCode &&
+                step.note === note &&
+                step.operationHash === input.operationHash,
+            )
+          : undefined;
+      const required = retry ? (retry.stageCode === 'first' ? 'first' : 'final') : stage;
+      const authorize = () =>
+        this.humanAccess.authorizeReview(
+          tx,
+          currentUser,
+          anchor.activityId,
+          request.baseSettlementVersionId,
+          required ?? 'final',
+        );
+      const actor = options?.human ? await authorize() : currentUser;
+      const targetStatus =
+        (retry?.stageCode ?? stage) === 'first' && input.actionCode === 'approve'
+          ? 'pending'
+          : REVIEW_ACTION_TO_STATUS[input.actionCode];
 
-      // 幂等:同一个人对同一条申请重复审同一个动作 ⇒ 原样返回,不写第二遍。
+      // 新链仅按原操作人、当时队员、输入版本和完整动作重放，不将乙的重试当成丙的决定。
+      // 已有旧决定可原样核对，但绝不把未留证的旧单审当成新处理的依据。
       if (
-        request.statusCode === targetStatus &&
-        request.reviewedByUserId === actor.id &&
-        request.reviewNote === (input.note ?? null) &&
-        (!options?.human ||
-          options.expectedRequestVersion === request.version ||
-          options.expectedRequestVersion === request.version - 1)
+        (retry && actor.id === retry.actorUserId && actor.memberId === retry.actorMemberId) ||
+        (!trail &&
+          request.statusCode === targetStatus &&
+          request.reviewedByUserId === actor.id &&
+          request.reviewNote === note &&
+          (!options?.human || expected === request.version || expected === request.version - 1))
       ) {
         return {
           outcome: 'reviewed' as const,
           correctionRequestId: request.id,
-          statusCode: request.statusCode,
-          runStatus: run.statusCode,
+          statusCode: targetStatus,
+          runStatus: retry?.runStatus ?? run.statusCode,
           reviewedByUserId: actor.id,
           replayed: true,
         };
       }
+      if (
+        completed &&
+        (!trail ||
+          !stage ||
+          run.statusCode !== 'correction_open' ||
+          request.activityId !== anchor.activityId ||
+          request.settlementRunId !== run.id)
+      )
+        throw new BizException(BizCode.CORRECTION_REVIEW_STATUS_INVALID);
+      if (completed && input.actionCode === 'return' && !note?.trim())
+        throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
 
       this.assertHumanExpectedRequestVersion(options, request);
       // §3.25 七值闭集里,只有 `pending` 是待审态。
       if (request.statusCode !== 'pending') {
         throw new BizException(BizCode.CORRECTION_REVIEW_STATUS_INVALID);
       }
+      const changeSet = parseCorrectionChangeSet(request.requestedChangeJson);
+      if (completed && input.actionCode === 'approve')
+        assertCompletedTimeRequest(request.requestTypeCode, changeSet);
       this.assertContributionCorrectionWrite(
         await this.readVersionById(tx, request.baseSettlementVersionId),
-        parseCorrectionChangeSet(request.requestedChangeJson),
+        changeSet,
       );
 
       // ⭐ §3.25 末句:基础版本变化 ⇒ 置 voided 并要求新申请(**不允许照旧批准**)。
       //    刻意排在人员隔离**之前**:版本都换了,谁来审都没有意义。
       const drift = await this.detectBaseDrift(tx, anchor.activityId, run, request);
-      const finalActor = options?.human
-        ? await this.humanAccess.authorizeReview(
-            tx,
-            currentUser,
-            anchor.activityId,
-            request.baseSettlementVersionId,
-          )
-        : actor;
+      // 读取来源可能等锁，仍由下方的实时资格复核把关。版本漂移保留原作废流程。
+      if (drift === null && completed && input.actionCode === 'approve')
+        await assertUnflaggedCorrection(tx, anchor.activityId, changeSet);
+      const finalActor = options?.human ? await authorize() : actor;
+      if (completed && (finalActor.memberId !== actor.memberId || actor.id !== finalActor.id))
+        throw new BizException(BizCode.RBAC_FORBIDDEN);
+      if (stage && trail)
+        await assertCorrectionReviewer(tx, request, trail, finalActor, stage, this.humanItems);
       if (drift !== null) {
         await this.voidRequest(tx, request.id);
         await this.releaseRun(tx, anchor.activityId, run.id);
@@ -883,13 +1104,26 @@ export class CorrectionApplicationService {
       if (evaluateCorrectionReviewSeparation(request, finalActor.id) !== null) {
         throw new BizException(BizCode.CORRECTION_REVIEW_SELF_FORBIDDEN);
       }
-
+      const reviewedAt = new Date();
+      if (
+        stage &&
+        input.operationHash !==
+          reviewFingerprint(
+            finalActor.id,
+            request.activityId,
+            request.id,
+            request.version,
+            input.actionCode,
+            note,
+          )
+      )
+        throw new BizException(BizCode.CORRECTION_OPERATION_KEY_CONFLICT);
       await this.correctionWrites.reviewRequest(tx, {
         correctionRequestId: request.id,
         statusCode: targetStatus,
         reviewedByUserId: finalActor.id,
-        reviewedAt: new Date(),
-        reviewNote: input.note ?? null,
+        reviewedAt,
+        reviewNote: note,
       });
 
       // `rejected` 不再占住 target(不在 partial unique 的谓词里)⇒ run 交回常态。
@@ -898,6 +1132,25 @@ export class CorrectionApplicationService {
         targetStatus === 'rejected'
           ? await this.releaseRun(tx, anchor.activityId, run.id)
           : run.statusCode;
+
+      if (stage && trail) {
+        if (!input.operationHash) throw new BizException(BizCode.CORRECTION_OPERATION_KEY_CONFLICT);
+        await appendCorrectionStep(
+          tx,
+          request,
+          finalActor,
+          {
+            stage,
+            predecessor: trail.first ?? trail.submission,
+            action: input.actionCode,
+            note,
+            operationHash: input.operationHash,
+            runStatus,
+            at: reviewedAt,
+          },
+          this.humanItems,
+        );
+      }
 
       const result: CorrectionReviewed = {
         correctionRequestId: request.id,
@@ -962,6 +1215,16 @@ export class CorrectionApplicationService {
                 )
               : await this.authorizeApplication(tx, currentUser),
           };
+          // 旧单审留下的 approved / applying 不能据以新建或恢复准备。
+          // 已生效的历史仍须走下方原准备人、来源和批次复核。
+          const needsTwoReviews = requiresTwoCorrectionReviews(run.activityStatusCode);
+          if (
+            needsTwoReviews &&
+            request.statusCode !== 'applied' &&
+            (!options?.human ||
+              !approvedTrail(request, await readCorrectionSteps(tx, request, this.humanItems)))
+          )
+            throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
           const frozenRequestHash = request.requestHash;
           if (!frozenRequestHash) {
             throw new BizException(BizCode.ACTIVITY_TIME_LEDGER_SOURCE_INVALID);
@@ -982,6 +1245,8 @@ export class CorrectionApplicationService {
           if (!changeSet.timeCorrection && !native) {
             await this.timeLedger.assertLegacyCorrection(tx, request.baseSettlementVersionId);
           }
+          if (needsTwoReviews && request.statusCode !== 'applied')
+            assertCompletedTimeRequest(request.requestTypeCode, changeSet);
           const resumable = await this.findResumableApplication(
             tx,
             request,
@@ -989,6 +1254,14 @@ export class CorrectionApplicationService {
             options?.human ? request.actor.id : undefined,
           );
           if (resumable !== null) {
+            if (needsTwoReviews && request.statusCode !== 'applied')
+              await assertUnflaggedCorrection(tx, anchor.activityId, changeSet);
+            if (
+              needsTwoReviews &&
+              request.statusCode === 'applied' &&
+              resumable.batchStatus !== 'committed'
+            )
+              throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
             if (changeSet.timeCorrection)
               await this.timeCorrection.assertComplete(
                 tx,
@@ -1072,7 +1345,26 @@ export class CorrectionApplicationService {
                   frozenRequestHash,
                 )
               : changeSet;
-          const resolved = resolveNewResults(baseResults, postingChangeSet, native);
+          let correctedHours: ReadonlyMap<string, number> | undefined;
+          if (needsTwoReviews) {
+            if (!changeSet.timeCorrection)
+              throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+            const contents = await this.previewTimeChange(
+              tx,
+              { activityId: request.activityId, requestHash: frozenRequestHash },
+              run.id,
+              baseVersion.id,
+              changeSet.timeCorrection,
+            );
+            correctedHours = await this.checkCompletedFacts(
+              tx,
+              request,
+              postingChangeSet,
+              baseResults,
+              contents,
+            );
+          }
+          const resolved = resolveNewResults(baseResults, postingChangeSet, native, correctedHours);
           const newVersion = await this.createNewVersion(tx, {
             activityId: anchor.activityId,
             run,
@@ -1110,6 +1402,7 @@ export class CorrectionApplicationService {
               application.id,
               anchor.activityId,
               changeSet,
+              needsTwoReviews,
             );
             // The V3 manifest/proof guards need the request to be in its
             // transactional applying state.  A later failure rolls this back
@@ -1241,6 +1534,7 @@ export class CorrectionApplicationService {
             changeSet,
             originals,
             nativeDays,
+            needsTwoReviews,
           );
 
           // 🔴 §5.14 ④ 的**顺序**:先 reversal claims + 负数分录,再 replacement 分录。
@@ -1443,6 +1737,22 @@ export class CorrectionApplicationService {
       if (options?.human && application.preparedByUserId !== application.actor.id) {
         throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
       }
+      // 新处理必须能核对同一前驱链。旧已生效单只可查询实际已提交的原批次。
+      if (requiresTwoCorrectionReviews(run.activityStatusCode)) {
+        if (request.statusCode === 'applied' || application.statusCode === 'committed') {
+          if (
+            request.statusCode !== 'applied' ||
+            application.statusCode !== 'committed' ||
+            application.batchStatus !== 'committed'
+          )
+            throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
+        } else if (
+          !options?.human ||
+          !approvedTrail(request, await readCorrectionSteps(tx, request, this.humanItems))
+        ) {
+          throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
+        }
+      }
       if (options?.backgroundJob) {
         this.humanItems?.assertClient(this.prisma);
         const p = options.backgroundJob.payload;
@@ -1495,12 +1805,25 @@ export class CorrectionApplicationService {
           application.actor,
           auditMeta,
         );
+        // 原账可核对，但读取原回执同样可能等锁。失权后不能完成后台任务或返回成功。
+        if (options?.human && requiresTwoCorrectionReviews(run.activityStatusCode)) {
+          await this.humanAccess.authorizeCommit(
+            tx,
+            currentUser,
+            anchor.activityId,
+            request.baseSettlementVersionId,
+          );
+        }
         if (options?.backgroundJob)
           await finishHumanCorrectionJob(tx, options.backgroundJob, this.humanItems);
         return replayCommitResult(anchor.activityId, request, application, ledger);
       }
       if (request.statusCode !== 'applying' || application.statusCode !== 'preparing') {
         throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
+      }
+      if (requiresTwoCorrectionReviews(run.activityStatusCode)) {
+        assertCompletedTimeRequest(request.requestTypeCode, changeSet);
+        await assertUnflaggedCorrection(tx, anchor.activityId, changeSet);
       }
       this.assertContributionCorrectionWrite(baseVersion, changeSet);
 
@@ -1585,6 +1908,9 @@ export class CorrectionApplicationService {
 
       await this.correctionWrites.markApplicationCommitted(tx, application.id);
       await this.correctionWrites.markRequestApplied(tx, request.id);
+      if (requiresTwoCorrectionReviews(run.activityStatusCode)) {
+        await this.notifyCorrectedMembers(tx, request, changeSet);
+      }
 
       const result: CorrectionCommitResult = {
         correctionRequestId: request.id,
@@ -1790,7 +2116,9 @@ export class CorrectionApplicationService {
   private async lockRun(tx: PrismaTx, activityId: string): Promise<LockedRun> {
     const rows = await tx.$queryRaw<LockedRun[]>`
       SELECT id, "statusCode", "currentSubmittedVersion", "currentPostedVersion",
-             "currentClosureRevision"
+             "currentClosureRevision",
+             (SELECT a."statusCode" FROM "Activity" a
+              WHERE a.id = "AttendanceSettlementRun"."activityId") AS "activityStatusCode"
       FROM "AttendanceSettlementRun"
       WHERE "activityId" = ${activityId}
       FOR UPDATE
@@ -1858,6 +2186,7 @@ export class CorrectionApplicationService {
     newSettlementVersionId: string;
     newPostingBatchId: string;
     preparedByUserId: string;
+    batchStatus: string;
   }> {
     const rows = await tx.$queryRaw<
       Array<{
@@ -1866,10 +2195,11 @@ export class CorrectionApplicationService {
         newSettlementVersionId: string;
         newPostingBatchId: string;
         preparedByUserId: string;
+        batchStatus: string;
       }>
     >`
       SELECT application.id, application."statusCode", application."newSettlementVersionId",
-             application."newPostingBatchId", batch."preparedByUserId"
+             application."newPostingBatchId", batch."preparedByUserId", batch."statusCode" AS "batchStatus"
       FROM "CorrectionApplication" AS application
       INNER JOIN "LedgerPostingBatch" AS batch ON batch.id = application."newPostingBatchId"
       WHERE application."correctionRequestId" = ${correctionRequestId}
@@ -1884,6 +2214,114 @@ export class CorrectionApplicationService {
   }
 
   // ===== 读 ================================================================
+
+  private async notifyCorrectedMembers(
+    tx: PrismaTx,
+    request: LockedRequest,
+    changes: CorrectionChangeSet,
+  ) {
+    const identityIds = [
+      ...new Set(
+        [...changes.segments, ...changes.results].map((row) => row.participationIdentityId),
+      ),
+    ];
+    const people = await tx.activityParticipationIdentity.findMany({
+      where: { activityId: request.activityId, id: { in: identityIds } },
+      select: { memberId: true },
+    });
+    if (!this.outbox || !people.length || people.length !== identityIds.length)
+      throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
+    const cohort = await freezeRegistrationRoster(tx, {
+      cohortKey: `correction-applied:${request.id}`,
+      aggregateType: 'activity',
+      aggregateIds: [request.activityId],
+      basisRef: [request.id],
+      memberIds: people.map((person) => person.memberId),
+      at: new Date(),
+    });
+    await this.outbox.enqueueMany(
+      cohort.memberIds.map((memberId) => ({
+        eventKey: `${cohort.cohortKey}:${memberId}`,
+        eventType: OUTBOX_EVENT_TARGETED_NOTIFICATION,
+        payloadVersion: OUTBOX_PAYLOAD_VERSION,
+        payload: {
+          recipientMemberId: memberId,
+          notificationTypeCode: NOTIFICATION_TYPE_ATTENDANCE_RESULT,
+          title: '考勤更正已生效',
+          body: '你的活动考勤已更正，请在个人记录中核对。',
+          channels: [NOTIFICATION_CHANNEL_IN_APP, NOTIFICATION_CHANNEL_WECOM],
+          recipientFreeze: { ...cohort.stamp },
+        },
+        aggregateType: 'activity',
+        aggregateId: request.activityId,
+        destinationType: 'member',
+        destinationRef: memberId,
+      })),
+      tx,
+    );
+  }
+
+  private async checkCompletedFacts(
+    tx: PrismaTx,
+    input: { activityId: string; participationIdentityId: string | null },
+    changes: CorrectionChangeSet,
+    baseResults: BaseResultRow[],
+    contents: Awaited<ReturnType<ParticipationTimeCorrectionService['source']>>,
+    previewVersion?: VersionRow,
+  ) {
+    const invalid = () => new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+    const target = input.participationIdentityId;
+    if (
+      target &&
+      [...changes.results, ...changes.segments].some(
+        (row) => row.participationIdentityId !== target,
+      )
+    )
+      throw invalid();
+    const prior = new Map(baseResults.map((row) => [row.participationIdentityId, row]));
+    if (!contents.changed) throw invalid();
+    await assertUnflaggedCorrection(tx, input.activityId, changes);
+    const corrected = await this.correctionTimeAllocation.completedHours(
+      tx,
+      input.activityId,
+      changes,
+      new Map(baseResults.map((row) => [row.participationIdentityId, row.memberId])),
+      contents.entries,
+    );
+    for (const row of changes.results) {
+      const base = prior.get(row.participationIdentityId);
+      if (
+        !base ||
+        row.resultCode !== base.resultCode ||
+        row.lateFlag !== base.lateFlag ||
+        row.earlyLeaveFlag !== base.earlyLeaveFlag ||
+        row.recognizedServiceHours !== corrected.get(row.participationIdentityId) ||
+        !base.recognizedContributionPoints.eq(row.recognizedContributionPoints) ||
+        row.adjustmentReason !== base.adjustmentReason
+      )
+        throw invalid();
+    }
+    // V3 可省略 results。此时仍沿用原人员结果，不能把正时长挂在缺席等零结果上。
+    for (const [id, value] of corrected) {
+      if (value !== 0 && prior.get(id)?.resultCode !== 'present') throw invalid();
+    }
+    // 旧账可在提交和重提时按原规则预演，避免已知会改分的申请进入双审。
+    // 新政策的逐日依据需在准备事务内固化。两种账都必须在写冲回前重新核对。
+    if (
+      previewVersion &&
+      frozenContributionRegime(previewVersion.contributionRegimeCode) === 'legacy'
+    ) {
+      await this.buildReplacementDayRows(
+        tx,
+        resolveNewResults(baseResults, changes, false, corrected),
+        changes,
+        await this.readReversibleOriginals(tx, previewVersion.id),
+        undefined,
+        true,
+      );
+    }
+    return corrected;
+  }
 
   private async assertContributionRequestedPoints(
     tx: PrismaTx,
@@ -2202,6 +2640,26 @@ export class CorrectionApplicationService {
     if ((sources?.resolved ?? 0) !== changeSet.segments.length) {
       throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
     }
+  }
+
+  private async lockSubmitter(tx: PrismaTx, user: CurrentUserPayload) {
+    if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);
+    // 负责人和指定审核员共用队员→账号锁序，仅审核员分支要求指定部门在岗。
+    await lockCorrectionIdentity(tx, user, this.humanItems);
+  }
+
+  private async submissionReceipt(tx: PrismaTx, request: LockedRequest, actor: CurrentUserPayload) {
+    const trail = await readCorrectionSteps(tx, request, this.humanItems);
+    if (
+      request.submittedByUserId !== actor.id ||
+      (trail ? trail.submission.actorMemberId !== actor.memberId : request.statusCode !== 'applied')
+    )
+      throw new BizException(BizCode.CORRECTION_OPERATION_KEY_CONFLICT);
+    // 同一提交键返回刚提交时的回执。后续决定从详情读取，旧已生效单不补造版本。
+    const result = toSubmitResult(request);
+    return trail
+      ? { ...result, requestVersion: trail.submission.requestVersion, statusCode: 'pending' }
+      : result;
   }
 
   private async findRequestByOperationKey(
@@ -2673,6 +3131,7 @@ export class CorrectionApplicationService {
     applicationId: string,
     activityId: string,
     changeSet: CorrectionChangeSet,
+    completed: boolean,
   ): Promise<number> {
     if (changeSet.schemaVersion !== 3 || changeSet.segments.length === 0)
       throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
@@ -2730,7 +3189,9 @@ export class CorrectionApplicationService {
         checkInAt: change.checkInAt,
         checkOutAt: change.checkOutAt,
         resultCode: change.resultCode,
-        serviceHours: new Prisma.Decimal(decimalToCanonicalString(change.serviceHours)),
+        serviceHours: completed
+          ? closedSpanHours(change.checkInAt, change.checkOutAt)
+          : new Prisma.Decimal(decimalToCanonicalString(change.serviceHours)),
         payloadHash: this.pendingSegmentHash(change),
       });
     }
@@ -3190,6 +3651,7 @@ export class CorrectionApplicationService {
     changeSet: CorrectionChangeSet,
     originals: readonly OriginalEntryRow[],
     nativeDays?: Map<string, NativeContributionDay[]>,
+    timeOnly = false,
   ): Promise<{ rows: ReplacementDayRow[]; baseline: LedgerDayStateBaseline }> {
     const spansByIdentity = await this.readWeightBearingSpans(
       tx,
@@ -3268,6 +3730,28 @@ export class CorrectionApplicationService {
         row.creditedPoints = allocations[index].creditedPoints;
         row.cappedOutPoints = allocations[index].cappedOutPoints;
       });
+    }
+    if (timeOnly) {
+      // §8.5 要求重拆真实北京日、重核日上限。不能冻结旧日期、绕过封顶，
+      // 也不能借时长更正改变任何一个参与身份的核定分或实记分。
+      const remaining = new Map<string, { recognized: number; credited: number }>();
+      for (const entry of originals) {
+        if (entry.entryTypeCode !== 'contribution_credit') continue;
+        const id = entry.participationIdentityId;
+        const total = remaining.get(id) ?? { recognized: 0, credited: 0 };
+        total.recognized += decimalToHundredths(entry.recognizedPointsDelta);
+        total.credited += decimalToHundredths(entry.creditedPointsDelta);
+        remaining.set(id, total);
+      }
+      for (const row of rows) {
+        const id = row.participationIdentityId;
+        const total = remaining.get(id) ?? { recognized: 0, credited: 0 };
+        total.recognized -= decimalToHundredths(row.recognizedPoints);
+        total.credited -= decimalToHundredths(row.creditedPoints);
+        remaining.set(id, total);
+      }
+      if ([...remaining.values()].some((total) => total.recognized !== 0 || total.credited !== 0))
+        throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
     }
     return { rows, baseline };
   }
@@ -3648,12 +4132,14 @@ function resolveNewResults(
   baseResults: readonly BaseResultRow[],
   changeSet: CorrectionChangeSet,
   native: boolean,
+  correctedHours?: ReadonlyMap<string, number>,
 ): ResolvedResult[] {
   const changeByIdentity = new Map(
     changeSet.results.map((row) => [row.participationIdentityId, row]),
   );
   return baseResults.map((base) => {
     const change = changeByIdentity.get(base.participationIdentityId);
+    const hours = correctedHours?.get(base.participationIdentityId);
     return {
       participationIdentityId: base.participationIdentityId,
       baseResultRevisionId: base.id,
@@ -3665,12 +4151,13 @@ function resolveNewResults(
       earlyLeaveFlag: change?.earlyLeaveFlag ?? base.earlyLeaveFlag,
       exceptionFlagsJson: base.exceptionFlagsJson,
       recognizedServiceHours:
-        change?.recognizedServiceHours ?? Number(base.recognizedServiceHours.toString()),
+        hours ?? change?.recognizedServiceHours ?? Number(base.recognizedServiceHours.toString()),
       recognizedContributionPoints:
         change?.recognizedContributionPoints ??
         Number(base.recognizedContributionPoints.toString()),
       // 先继承原计算值。新版政策在更正依据固化时重新计算建议分，保留人工核定分。
-      calculatedServiceHours: decimalToCanonicalString(base.calculatedServiceHours),
+      calculatedServiceHours:
+        hours?.toFixed(2) ?? decimalToCanonicalString(base.calculatedServiceHours),
       calculatedContributionPoints: decimalToCanonicalString(base.calculatedContributionPoints),
       // Native corrections may change an attendance flag without restating the
       // reason for the previously approved amount. Preserve that evidence.

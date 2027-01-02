@@ -1,6 +1,18 @@
-import { evaluateCorrectionReviewSeparation } from './correction-review-separation';
+import {
+  approvedTrail,
+  assertCorrectionReviewer,
+  type CorrectionTrail,
+  pendingStage,
+  readCorrectionSteps,
+  returnedTo,
+} from './correction-steps';
+import {
+  evaluateCorrectionReviewSeparation,
+  requiresTwoCorrectionReviews,
+} from './correction-review-separation';
 import { formatMemberLabel } from '../../common/identity/member-label.util';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { HumanCorrectionItemAuthority } from './human-correction-item-authority';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -34,6 +46,7 @@ export class ActivityTimeCorrectionQueryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: ActivityTimeCorrectionAccessService,
+    @Optional() private readonly items?: HumanCorrectionItemAuthority,
   ) {}
 
   async list(
@@ -209,6 +222,12 @@ export class ActivityTimeCorrectionQueryService {
         where: { id: requestId, activityId },
         select: {
           id: true,
+          activity: { select: { statusCode: true } },
+          activityId: true,
+          settlementRunId: true,
+          baseClosureRevision: true,
+          reviewedByUserId: true,
+          requestHash: true,
           version: true,
           baseSettlementVersionId: true,
           statusCode: true,
@@ -244,16 +263,14 @@ export class ActivityTimeCorrectionQueryService {
         request.baseSettlementVersionId,
       );
 
-      const visibility = await this.detailVisibility(tx, actor, activityId, request);
-      const fullDetail = visibility !== null;
-      const viewerAction = fullDetail
-        ? await this.availableAction(tx, actor, activityId, request, visibility)
-        : null;
+      const completed = requiresTwoCorrectionReviews(request.activity.statusCode);
+      const trail = completed ? await readCorrectionSteps(tx, request, this.items) : null;
+      const initial = await this.detailVisibility(tx, actor, activityId, request, trail);
       // A terminal reviewer may be unable to open the owner's settlement workbench.
       // Read only this application's subject, with the same attendance-read boundary
       // as the review list. Never return the roster or identifiers from the user table.
       const subject =
-        visibility === 'reviewer' &&
+        initial === 'reviewer' &&
         request.participationIdentityId &&
         (await this.access.canReadTargetLabel(tx, actor, activityId))
           ? await tx.activityParticipationIdentity.findFirst({
@@ -271,16 +288,35 @@ export class ActivityTimeCorrectionQueryService {
               },
             })
           : null;
+      const sourceProof = request.applications[0]?.timeSourceProof;
+      const page =
+        initial && sourceProof ? await this.readSourcePage(tx, sourceProof, query) : null;
+      // 通用摘要权可能在调离后保留。读取证明或对象期间失权，不能继续带出正文或动作。
+      const latest =
+        initial && completed
+          ? await this.detailVisibility(tx, actor, activityId, request, trail)
+          : initial;
+      const visibility = latest === initial ? initial : null;
       const reviewTargetLabel =
         subject &&
+        visibility === 'reviewer' &&
         (await this.access.canReadTargetLabel(tx, actor, activityId)) &&
-        (await this.detailVisibility(tx, actor, activityId, request)) === 'reviewer'
+        (completed ||
+          (await this.detailVisibility(tx, actor, activityId, request, trail)) === 'reviewer')
           ? `${formatMemberLabel(subject.member)} · 场次尾号 ${subject.sessionId.slice(-8)}`
           : undefined;
-      // Recheck after the precise qualification and before returning any
-      // reason/attachment fields.  Losing access never leaks a prior result.
-      await this.access.authorizeRead(tx, user, activityId, request.baseSettlementVersionId);
-      const sourceProof = request.applications[0]?.timeSourceProof;
+      const viewerAction = visibility
+        ? await this.availableAction(tx, actor, activityId, request, visibility, trail)
+        : null;
+      const current = await this.access.authorizeRead(
+        tx,
+        user,
+        activityId,
+        request.baseSettlementVersionId,
+      );
+      const fullDetail =
+        visibility !== null &&
+        (!completed || (current.id === actor.id && current.memberId === actor.memberId));
       const changeSet = fullDetail ? objectJson(request.requestedChangeJson) : null;
       const attachmentIds = fullDetail ? stringArrayJson(request.attachmentIds) : null;
       const frozenV2Attachments =
@@ -288,8 +324,8 @@ export class ActivityTimeCorrectionQueryService {
         !!attachmentIds?.length &&
         request.applications.length > 0;
       return presentActivityTimeCorrectionDetail({
-        viewerAction,
-        reviewTargetLabel,
+        viewerAction: fullDetail ? viewerAction : null,
+        reviewTargetLabel: fullDetail ? reviewTargetLabel : undefined,
         id: request.id,
         version: request.version,
         baseSettlementVersionId: request.baseSettlementVersionId,
@@ -301,13 +337,21 @@ export class ActivityTimeCorrectionQueryService {
         requestedChangeJson: changeSet,
         reason: fullDetail ? request.reason : null,
         attachmentIds,
-        reviewNote: fullDetail ? request.reviewNote : null,
+        // 一审同意的原文仅在步骤内追溯，不能新增对外可见的待审意见。
+        reviewNote:
+          fullDetail &&
+          !(
+            completed &&
+            (request.statusCode === 'pending' ||
+              (!trail?.final && trail?.first?.actionCode === 'approve'))
+          )
+            ? request.reviewNote
+            : null,
         resubmittedFromRequestId: request.resubmittedFromRequestId,
         resubmittedSuccessorRequestId: request.resubmittedSuccessor?.id ?? null,
         sourceProofHash: sourceProof?.sourceSetHash ?? null,
         evidenceStatusCode: sourceProof || frozenV2Attachments ? 'frozen' : 'not_frozen',
-        sourcePage:
-          fullDetail && sourceProof ? await this.readSourcePage(tx, sourceProof, query) : null,
+        sourcePage: fullDetail ? page : null,
       });
     });
   }
@@ -347,23 +391,42 @@ export class ActivityTimeCorrectionQueryService {
     tx: Prisma.TransactionClient,
     actor: CurrentUserPayload,
     activityId: string,
-    request: {
-      id: string;
-      submittedByUserId: string | null;
-      baseSettlementVersionId: string;
-      statusCode: string;
+    request: Parameters<typeof readCorrectionSteps>[1] & {
+      activity: { statusCode: string };
       resubmittedSuccessor: { id: string } | null;
     },
     visibility: 'requester' | 'reviewer',
+    trail: CorrectionTrail,
   ): Promise<'review' | 'resubmit' | 'prepare' | 'resume' | null> {
+    const completed = requiresTwoCorrectionReviews(request.activity.statusCode);
+    if (request.statusCode === 'returned') {
+      if (completed && !returnedTo(request, trail, actor)) return null;
+      return visibility === 'requester' && !request.resubmittedSuccessor ? 'resubmit' : null;
+    }
+    if (completed && request.statusCode === 'pending') {
+      const stage = pendingStage(request, trail);
+      if (!stage || !trail || visibility !== 'reviewer') return null;
+      try {
+        await this.access.authorizeReview(
+          tx,
+          actor,
+          activityId,
+          request.baseSettlementVersionId,
+          stage,
+        );
+        await assertCorrectionReviewer(tx, request, trail, actor, stage, this.items);
+        return 'review';
+      } catch (error) {
+        if (!(error instanceof BizException)) throw error;
+        return null;
+      }
+    }
+    if (completed && !approvedTrail(request, trail)) return null;
     if (request.statusCode === 'pending') {
       return visibility === 'reviewer' &&
         evaluateCorrectionReviewSeparation(request, actor.id) === null
         ? 'review'
         : null;
-    }
-    if (request.statusCode === 'returned') {
-      return visibility === 'requester' && !request.resubmittedSuccessor ? 'resubmit' : null;
     }
     if (request.statusCode !== 'approved' && request.statusCode !== 'applying') return null;
     try {
@@ -387,14 +450,29 @@ export class ActivityTimeCorrectionQueryService {
     activityId: string,
     request: {
       submittedByUserId: string | null;
+      activity: { statusCode: string };
       baseSettlementVersionId: string;
       requestedChangeJson: Prisma.JsonValue;
     },
+    trail: CorrectionTrail,
   ): Promise<'requester' | 'reviewer' | null> {
-    if (request.submittedByUserId === actor.id) {
+    if (
+      request.submittedByUserId === actor.id &&
+      (!trail || trail.submission.actorMemberId === actor.memberId)
+    ) {
       try {
         const changeSet = parseCorrectionChangeSet(request.requestedChangeJson);
-        await this.access.authorizeSubmission(tx, actor, activityId, changeSet.schemaVersion);
+        if (requiresTwoCorrectionReviews(request.activity.statusCode)) {
+          await this.access.authorizeSubmission(
+            tx,
+            actor,
+            activityId,
+            changeSet.schemaVersion,
+            request.baseSettlementVersionId,
+          );
+        } else {
+          await this.access.authorizeSubmission(tx, actor, activityId, changeSet.schemaVersion);
+        }
         return 'requester';
       } catch (error) {
         if (!(error instanceof BizException)) throw error;
