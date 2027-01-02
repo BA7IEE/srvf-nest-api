@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { BindingScopeType, BindingStatus, PrincipalType, Role } from '@prisma/client';
 import request from 'supertest';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
@@ -30,7 +30,7 @@ type FeedbackSettlementContext = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// 审计刀 6 F4：App 资格/窗口/本人 scope、Admin 身份/统计、并发唯一与 no-audit 闭环。
+// 审计刀 6 F4：App 资格/窗口/本人 scope、Admin 隐私/统计、并发唯一与 no-audit 闭环。
 describe('activity feedbacks F2-F4', () => {
   let app: INestApplication;
   let prisma: PrismaService;
@@ -331,48 +331,64 @@ describe('activity feedbacks F2-F4', () => {
     expect(await prisma.auditLog.count()).toBe(beforeAuditCount);
   });
 
-  it('Admin 列表返回真实队员身份，汇总均分/五桶/评价率口径正确', async () => {
-    const list = await request(httpServer(app))
-      .get(`/api/admin/v1/activities/${mainActivityId}/feedbacks`)
-      .query({ page: 1, pageSize: 20 })
-      .set('Authorization', adminAuth);
-    expect(list.status).toBe(200);
-    expect(list.body.data).toMatchObject({ total: 2, page: 1, pageSize: 20 });
-    const items = list.body.data.items as Array<Record<string, unknown>>;
-    expect(items).toHaveLength(2);
-    expect(items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          memberNo: 'feedback-approved-a',
-          realName: '评价队员 A',
-          nickname: null,
-          label: 'feedback-approved-a · 评价队员 A',
-          rating: 5,
-          comment: '更新后评价',
-        }),
-        expect.objectContaining({
-          memberNo: 'feedback-approved-b',
-          realName: '评价队员 B',
-          nickname: null,
-          label: 'feedback-approved-b · 评价队员 B',
-          rating: 3,
-          comment: null,
-        }),
-      ]),
-    );
-    for (const item of items) {
-      expect(Object.keys(item).sort()).toEqual(
-        [
-          'comment',
-          'createdAt',
-          'realName',
-          'nickname',
-          'label',
-          'memberNo',
-          'rating',
-          'updatedAt',
-        ].sort(),
-      );
+  it('无考勤读取权限的队员不能读取后台评价或汇总，也不暴露活动是否存在', async () => {
+    for (const endpoint of ['feedbacks', 'feedback-summary']) {
+      for (const activityId of [mainActivityId, 'clmissingfeedbackactivity']) {
+        const denied = await request(httpServer(app))
+          .get(`/api/admin/v1/activities/${activityId}/${endpoint}`)
+          .set('Authorization', unrelatedMember.authHeader);
+        expectBizError(denied, BizCode.RBAC_FORBIDDEN);
+      }
+    }
+  });
+
+  it('后台列表隐藏身份，保留本人归属、排序分页、均分、五桶和评价率', async () => {
+    const rows = await prisma.activityFeedback.findMany({
+      where: { activityId: mainActivityId, deletedAt: null },
+      select: { memberId: true, rating: true, comment: true, createdAt: true, updatedAt: true },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+    });
+    expect(rows).toHaveLength(2);
+    for (const [author, rating, comment] of [
+      [approvedA, 5, '更新后评价'],
+      [approvedB, 3, null],
+    ] as const) {
+      const stored = rows.find((row) => row.memberId === author.memberId);
+      expect(stored).toMatchObject({ rating, comment });
+      const mine = await request(httpServer(app))
+        .get(feedbackPath(mainActivityId))
+        .set('Authorization', author.authHeader);
+      expect(mine.status).toBe(200);
+      expect(mine.body.data.feedback).toMatchObject({
+        rating,
+        comment,
+        eligibilityCorrected: false,
+      });
+      expect(mine.body.data.canSubmit).toBe(true);
+    }
+
+    const expected = rows.map(({ rating, comment, createdAt, updatedAt }) => ({
+      rating,
+      comment,
+      createdAt: createdAt.toISOString(),
+      updatedAt: updatedAt.toISOString(),
+    }));
+    for (const [page, pageSize] of [
+      [1, 20],
+      [1, 1],
+      [2, 1],
+    ] as const) {
+      const list = await request(httpServer(app))
+        .get(`/api/admin/v1/activities/${mainActivityId}/feedbacks`)
+        .query({ page, pageSize })
+        .set('Authorization', adminAuth);
+      expect(list.status).toBe(200);
+      expect(list.body.data).toStrictEqual({
+        items: expected.slice((page - 1) * pageSize, page * pageSize),
+        total: 2,
+        page,
+        pageSize,
+      });
     }
 
     const summary = await request(httpServer(app))
@@ -391,6 +407,122 @@ describe('activity feedbacks F2-F4', () => {
       ],
       feedbackRate: 1,
     });
+  });
+
+  it('同部门考勤读权可看匿名明细与汇总，跨部门仅本部门范围被拒且无权不暴露', async () => {
+    const permission = await prisma.permission.create({
+      data: {
+        code: 'attendance.read.sheet',
+        module: 'attendance',
+        action: 'read',
+        resourceType: 'sheet',
+      },
+    });
+    const role = await prisma.rbacRole.create({
+      data: { code: 'feedback-reader', displayName: '考勤查阅' },
+    });
+    await prisma.rolePermission.create({
+      data: { roleId: role.id, permissionId: permission.id },
+    });
+    const otherOrg = await prisma.organization.create({
+      data: { name: '评价跨部门组', nodeTypeCode: 'team' },
+    });
+    expect(otherOrg.id).not.toBe(organizationId);
+
+    const createReader = async (username: string, realName: string, orgId: string) => {
+      const member = await prisma.member.create({
+        data: { memberNo: username, ...memberIdentityData(realName) },
+      });
+      await prisma.memberOrganizationMembership.create({
+        data: { memberId: member.id, organizationId: orgId },
+      });
+      const user = await createTestUser(app, { username, role: Role.ADMIN });
+      await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+      await prisma.roleBinding.create({
+        data: {
+          principalType: PrincipalType.USER,
+          principalId: user.id,
+          roleId: role.id,
+          scopeType: BindingScopeType.ORGANIZATION,
+          scopeOrgId: orgId,
+          status: BindingStatus.ACTIVE,
+        },
+      });
+      return { userId: user.id, authHeader: (await loginAs(app, username)).authHeader };
+    };
+    const sameOrgReader = await createReader(
+      'feedback-reader-same',
+      '同部门查阅员',
+      organizationId,
+    );
+    const crossOrgReader = await createReader('feedback-reader-cross', '跨部门查阅员', otherOrg.id);
+    const read = (authHeader: string, endpoint: string, activityId = mainActivityId) =>
+      request(httpServer(app))
+        .get(`/api/admin/v1/activities/${activityId}/${endpoint}`)
+        .set('Authorization', authHeader);
+
+    const rows = await prisma.activityFeedback.findMany({
+      where: { activityId: mainActivityId, deletedAt: null },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      select: { rating: true, comment: true, createdAt: true, updatedAt: true },
+    });
+    expect(rows).toHaveLength(2);
+    const expectedList = {
+      items: rows.map(({ rating, comment, createdAt, updatedAt }) => ({
+        rating,
+        comment,
+        createdAt: createdAt.toISOString(),
+        updatedAt: updatedAt.toISOString(),
+      })),
+      total: 2,
+      page: 1,
+      pageSize: 20,
+    };
+    const expectedSummary = {
+      count: 2,
+      avgRating: 4,
+      ratingDistribution: [0, 0, 1, 0, 1].map((count, index) => ({
+        rating: index + 1,
+        count,
+      })),
+      feedbackRate: 1,
+    };
+
+    const sameList = await read(sameOrgReader.authHeader, 'feedbacks');
+    expect(sameList.status).toBe(200);
+    expect(sameList.body.data).toStrictEqual(expectedList);
+    const sameSummary = await read(sameOrgReader.authHeader, 'feedback-summary');
+    expect(sameSummary.status).toBe(200);
+    expect(sameSummary.body.data).toStrictEqual(expectedSummary);
+
+    for (const endpoint of ['feedbacks', 'feedback-summary']) {
+      const denied = await read(crossOrgReader.authHeader, endpoint);
+      expectBizError(denied, BizCode.RBAC_FORBIDDEN);
+      const body = JSON.stringify(denied.body);
+      expect(body).not.toContain('feedback-approved');
+      expect(body).not.toContain('评价队员');
+      expect(body).not.toContain('更新后评价');
+    }
+    expectBizError(
+      await read(crossOrgReader.authHeader, 'feedbacks', 'clmissingfeedbackactivity'),
+      BizCode.RBAC_FORBIDDEN,
+    );
+
+    await prisma.roleBinding.create({
+      data: {
+        principalType: PrincipalType.USER,
+        principalId: crossOrgReader.userId,
+        roleId: role.id,
+        scopeType: BindingScopeType.GLOBAL,
+        status: BindingStatus.ACTIVE,
+      },
+    });
+    const crossList = await read(crossOrgReader.authHeader, 'feedbacks');
+    expect(crossList.status).toBe(200);
+    expect(crossList.body.data).toStrictEqual(expectedList);
+    const crossSummary = await read(crossOrgReader.authHeader, 'feedback-summary');
+    expect(crossSummary.status).toBe(200);
+    expect(crossSummary.body.data).toStrictEqual(expectedSummary);
   });
 
   it('关账更正后分母取当前有资格成员与历史评价成员的并集', async () => {

@@ -1,5 +1,7 @@
-import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
-import { timeLedgerFixtureTriggerSql } from '../setup/time-ledger-fixture-cleanup';
+import {
+  clearParticipationLedgerFixtures,
+  seedParticipationLedger,
+} from '../fixtures/participation-ledger.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import request from 'supertest';
@@ -17,7 +19,7 @@ import { expectBizError } from '../helpers/biz-code.assert';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
-import { assertConnectedTestDatabase, assertTestDatabaseUrl } from '../setup/test-db';
+import { assertTestDatabaseUrl } from '../setup/test-db';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
 // 招新三期(入队:志愿者→队员)T2 admin 面 e2e(冻结评审稿 docs/archive/reviews/recruitment-phase3-review.md §7)。
@@ -485,18 +487,10 @@ describe('招新三期(入队)admin 面 e2e', () => {
   });
 
   beforeEach(async () => {
-    const fixtureSql = timeLedgerFixtureTriggerSql();
-    // Keep guard, cleanup and trigger restoration on one connection, with both trigger loops in Postgres.
-    await prisma.$transaction(async (tx) => {
-      await assertConnectedTestDatabase(tx);
-      await tx.$executeRawUnsafe(fixtureSql.before);
-      await tx.$executeRaw`TRUNCATE TABLE "Activity" RESTART IDENTITY CASCADE`;
-      await tx.$executeRawUnsafe(fixtureSql.after);
-    });
-    // PR4 evidence is immutable for UPDATE/DELETE. Test isolation intentionally uses the same
-    // guarded TRUNCATE mechanism as resetDb; the trigger does not and must not block TRUNCATE.
+    await prisma.$transaction((tx) => clearParticipationLedgerFixtures(tx));
+    // PR4 evidence is immutable for UPDATE/DELETE. Test isolation intentionally uses the
+    // guarded TRUNCATE mechanism; the trigger does not and must not block TRUNCATE.
     assertTestDatabaseUrl(process.env.DATABASE_URL);
-    await prisma.$executeRawUnsafe('TRUNCATE TABLE "insurance_eligibility_evidences"');
     await prisma.teamJoinApplication.deleteMany({});
     await prisma.memberOrganizationMembership.deleteMany({}); // T4 一键入队建的归属(FK 顺序:先于 org/member)
     await prisma.teamJoinCycle.deleteMany({});

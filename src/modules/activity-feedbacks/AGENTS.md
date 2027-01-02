@@ -27,11 +27,12 @@
   读取 Activity、最新 active closure、当前结算结果/服务账与本人 live feedback 后 create/update；
   GET 保留历史评价，最新关账纠错撤销当前资格时返回 `eligibilityCorrected=true`，新获资格可提交。
 - F3 已注册 Admin feedbacks / feedback-summary 2 endpoint；复用 `attendance.read.sheet` + activity ref，
-  列表/汇总固定 3/4 次业务读，member relation select 与固定五桶均无 N+1。
+  列表/汇总固定 3/4 次业务读，列表匿名只返回星级、评语和时间，不读取队员资料，固定五桶无 N+1；
+  系统内 `ActivityFeedback.memberId` 归属与本人评价读写不变。
 - `ActivityFeedbacksQueryService.aggregateForActivity()` 作为唯一单查询聚合出口，被 activity
   participation-summary 复用；Admin `feedbackRate` 分母实时取「当前 approved distinct member ∪
   已提交 live feedback member」去重并集，reopen 后历史评价仍同时留在分子/分母，恒不超过 1；
   该端点总业务查询固定 4 次，不落库。
 - F4 真实 DB E2E 锁定无当前结算资格者不可写、最新 closure 窗口、纠错增减资格与历史保留、
-  DTO 边界、覆盖更新、本人 scope、Admin 实名与统计、跨汇总自洽、并发只留一条 live row，
+  DTO 边界、覆盖更新、本人 scope、Admin 匿名与统计、跨汇总自洽、并发只留一条 live row，
   以及评价写入不产生 AuditLog。
