@@ -1,6 +1,8 @@
 import { lockMembersForWrite } from '../../src/common/prisma/member-advisory-lock.util';
-import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
-import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
+import {
+  clearParticipationLedgerFixtures,
+  seedParticipationLedger,
+} from '../fixtures/participation-ledger.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import request from 'supertest';
@@ -180,12 +182,7 @@ describe('招新三期(入队)App 自助面 e2e', () => {
   });
 
   beforeEach(async () => {
-    await prisma.$transaction((tx) =>
-      withTimeLedgerFixtureCleanup(
-        tx,
-        (db) => db.$executeRaw`TRUNCATE TABLE "Activity" RESTART IDENTITY CASCADE`,
-      ),
-    );
+    await prisma.$transaction((tx) => clearParticipationLedgerFixtures(tx));
     await prisma.teamJoinApplication.deleteMany({});
     await prisma.memberOrganizationMembership.deleteMany({});
     await prisma.teamJoinCycle.deleteMany({});
