@@ -111,6 +111,7 @@ function reportRepeatedScan(root: Plan, sample: 'history' | 'many', round: numbe
 function previousJoin(query: Prisma.Sql) {
   const original = query.strings.map((part) =>
     part
+      .replace('JOIN by_resource s ON', 'JOIN submissions s ON')
       .replace(/WHERE EXISTS \(SELECT 1 FROM candidates\)\s+AND success/, 'WHERE success')
       .replace(
         /\), by_review AS MATERIALIZED \([\s\S]*?SELECT \* FROM by_review/,
@@ -121,6 +122,8 @@ function previousJoin(query: Prisma.Sql) {
   );
   const previous = Prisma.sql(original, ...query.values);
   expect(previous.sql).not.toContain('by_review');
+  expect(previous.sql).not.toContain('by_resource');
+  expect(previous.sql).toContain('JOIN submissions s ON s."resourceType"');
   expect(previous.sql).toContain("JOIN submissions s ON s.extra->>'reviewId' = c.id");
   return previous;
 }
