@@ -71,7 +71,7 @@
    psql -XAtq -v ON_ERROR_STOP=1 -f check.sql > receipt.json
    ```
 
-   预检事务是 `REPEATABLE READ READ ONLY`，末尾 `ROLLBACK`。输出 JSON 回执后若未就绪会以非零退出并在错误输出说明；此时先停止，不补齐、不跳过。回执包含数据库/OID/集群、五角色及成员关系、API 账号属性、三表精确列、有效/直接/授权转授及 `PUBLIC` 权限、`otherObjects` 摘要和 `ready`。
+   预检事务是 `REPEATABLE READ READ ONLY`，末尾 `ROLLBACK`。输出 JSON 回执后若未就绪会以非零退出并在错误输出说明：角色/账号/库/schema/表结构缺失或冲突即停止，不在检查中创建角色或补权；若仅为三表权限缺口，保存回执进入只读演练输出差异。回执包含数据库/OID/集群、五角色及成员关系、API 账号属性、三表精确列、有效/直接/授权转授及 `PUBLIC` 权限、`otherObjects` 摘要和 `ready`。
 
 3. 把 `identity` 与 `receipt.json` 组装为 `{ "identity": ..., "snapshot": ... }`，运行演练：
 
