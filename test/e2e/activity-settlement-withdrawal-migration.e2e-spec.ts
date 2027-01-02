@@ -220,6 +220,7 @@ describe('普通考勤撤回回执，非空 179 → 180（独占 w98）', () => 
       data: { id: owner, username: 'withdraw-migration', passwordHash: 'fixture' },
     });
     await db.organization.create({
+      select: { id: true },
       data: { id: 'withdraw-org', name: '合成组织', nodeTypeCode: 'team' },
     });
     const old = await seedRun('before-withdraw');

@@ -156,7 +156,10 @@ describe('普通活动本人选择和招募范围，非空 178 → 179（独占 
     await db.user.create({
       data: { id: 'userA', username: 'weekend-owner', passwordHash: 'fixture' },
     });
-    await db.organization.create({ data: { id: 'orgA', name: '合成部门', nodeTypeCode: 'team' } });
+    await db.organization.create({
+      data: { id: 'orgA', name: '合成部门', nodeTypeCode: 'team' },
+      select: { id: true },
+    });
     await db.activity.create({
       data: {
         id: 'weekend',

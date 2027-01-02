@@ -48,6 +48,7 @@ interface OpenApiOperation {
   parameters?: Array<{ in: string; name: string; required?: boolean }>;
   operationId?: string;
   summary?: string;
+  description?: string;
   tags?: string[];
   security?: Array<Record<string, unknown[]>>;
   responses?: Record<string, OpenApiResponse>;
@@ -3197,6 +3198,45 @@ describe('OpenAPI 契约快照', () => {
       expect(documented4xxCodes(operation)).toEqual(expect.arrayContaining(expectedCodes));
     },
   );
+
+  it('普通发起契约：复制日期可省略，提供时为日期字符串', () => {
+    const clone = doc.paths['/api/app/v1/my/managed-activities/{activityId}/clone']?.post;
+    expect(clone?.requestBody?.content?.['application/json']?.schema).toEqual({
+      $ref: '#/components/schemas/AppManagedActivityCloneCommandDto',
+    });
+    const dto = doc.components?.schemas?.AppManagedActivityCloneCommandDto as OpenApiSchema;
+    expect(dto.properties?.newDate).toMatchObject({ type: 'string', format: 'date' });
+    expect(dto.properties?.newDate?.nullable).not.toBe(true);
+    expect(dto.required ?? []).not.toContain('newDate');
+  });
+
+  it('普通发起契约：手机模板拒绝保留原 403 并列出 20019 和 20020', () => {
+    const quick = doc.paths['/api/app/v1/my/managed-activities/from-template']?.post;
+    const schema = quick?.responses?.['403']?.content?.['application/json']?.schema;
+    expect(schema?.properties?.code?.enum).toEqual(
+      expect.arrayContaining([40300, 30100, 20019, 20020]),
+    );
+  });
+
+  it.each([
+    '/api/app/v1/my/managed-activities',
+    '/api/app/v1/my/managed-activities/{activityId}/clone',
+    '/api/app/v1/my/managed-activities/from-template',
+    '/api/admin/v1/activities',
+    '/api/admin/v1/activities/from-template',
+    '/api/admin/v1/activities/simple-direct',
+  ])('普通发起契约：%s 说明目标组织的条件发布权', (path) => {
+    const description = doc.paths[path]?.post?.description;
+    expect(description).toContain('未设置时继承全队默认 A');
+    expect(description).toContain('A 不额外要求发布权');
+    expect(description).toContain('B 要求操作人对目标组织有 activity.publish.record');
+  });
+
+  it.each(['professional', 'emergency'])('普通发起契约：%s 不套普通发起条件', (path) => {
+    const op = doc.paths['/api/app/v1/my/managed-activities/' + path]?.post;
+    expect(op).toBeDefined();
+    expect(op?.description ?? '').not.toContain('B 要求操作人对目标组织有 activity.publish.record');
+  });
 
   it.each([
     ['from-template', 'AppQuickActivityCreationDto'],

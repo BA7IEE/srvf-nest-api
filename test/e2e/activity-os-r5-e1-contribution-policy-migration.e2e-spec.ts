@@ -111,6 +111,7 @@ async function seedExistingFacts(): Promise<void> {
       data: { id: 'e11-actor', username: 'e11-actor', passwordHash: 'fixture' },
     });
     const organization = await db.organization.create({
+      select: { id: true },
       data: { id: 'e11-org', name: 'E1-1 migration fixture', nodeTypeCode: 'team' },
     });
     const activity = { id: 'e11-activity' };

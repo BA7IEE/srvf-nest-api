@@ -93,6 +93,7 @@ async function seedLegacy() {
         data: { username: 'd6-migration-user', passwordHash: 'fixture' },
       });
       const org = await tx.organization.create({
+        select: { id: true },
         data: { name: 'D6 fixture', nodeTypeCode: 'team' },
       });
       const member = await tx.member.create({

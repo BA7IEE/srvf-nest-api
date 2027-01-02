@@ -25,19 +25,20 @@ migration_root = repo/'prisma/migrations'
 optional_migration = '20990101120000_unreviewed'
 optional_sql = 'SELECT 42;\n'
 migration_names = sorted(p.name for p in migration_root.iterdir() if p.is_dir())
-assert len(migration_names) == 182
-assert migration_names[-2:] == ['20270101031800_completed_correction_steps',
-                                '20270101031900_trusted_correction_review']
+assert len(migration_names) == 183
+assert migration_names[-3:] == ['20270101031800_completed_correction_steps',
+                                '20270101031900_trusted_correction_review',
+                                '20270101133500_activity_initiation_mode']
 migration_sql = {name: (migration_root/name/'migration.sql').read_bytes().decode('utf8') for name in migration_names}
-sources_182 = [{'name': name, 'sha256': hashlib.sha256(migration_sql[name].encode('utf8')).hexdigest()} for name in migration_names]
-assert hashlib.sha256(json.dumps(sources_182, sort_keys=True, separators=(',',':')).encode()).hexdigest() == 'a0ce87787d753a793ae6017f04300aeae94ad336bb080a6d76188fc7295abacd'
-parts_182 = ['\\echo ' + name + '\n' + migration_sql[name] for name in migration_names]
-part_183 = '\\echo ' + optional_migration + '\n' + optional_sql
-parts_183 = parts_182 + [part_183]
-install_182 = '\n'.join(parts_182)
-install_183 = install_182 + '\n' + part_183
-sources_183 = sources_182 + [{'name': optional_migration, 'sha256': hashlib.sha256(optional_sql.encode('utf8')).hexdigest()}]
-install = install_182
+sources_183 = [{'name': name, 'sha256': hashlib.sha256(migration_sql[name].encode('utf8')).hexdigest()} for name in migration_names]
+assert hashlib.sha256(json.dumps(sources_183, sort_keys=True, separators=(',',':')).encode()).hexdigest() == '00d7a09ba6eac83280cddd392ea988440bced42e956d33baa6989858a89d7604'
+parts_183 = ['\\echo ' + name + '\n' + migration_sql[name] for name in migration_names]
+part_184 = '\\echo ' + optional_migration + '\n' + optional_sql
+parts_184 = parts_183 + [part_184]
+install_183 = '\n'.join(parts_183)
+install_184 = install_183 + '\n' + part_184
+sources_184 = sources_183 + [{'name': optional_migration, 'sha256': hashlib.sha256(optional_sql.encode('utf8')).hexdigest()}]
+install = install_183
 definitions = [n for n in tree.body if
     (isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
      and n.targets[0].id in ('DB', 'ROLES', 'REVIEW_EXECUTOR', 'REVIEW_MIGRATION',
@@ -66,7 +67,7 @@ for grants, table in re.findall(r'GRANT (SELECT [^;]+?) ON public\.("?[\w]+"?) T
                                 ' '.join(install.split())):
     for kind, fields in re.findall(r'(SELECT|UPDATE|INSERT) \(([^)]+)\)', grants):
         columns.extend([table.strip('"'), col.strip(' "'), kind, True] for col in fields.split(','))
-review_sql = migration_sql[migration_names[-1]]
+review_sql = migration_sql['20270101031900_trusted_correction_review']
 assert not re.search(r'SECURITY\s+DEFINER', review_sql, re.I)
 assert len(columns) == 52 and not any(table == 'AttendanceCorrectionRequest' for table, *_ in columns)
 assert len(re.findall(r'^\s*GRANT ', review_sql, re.M)) == 8
@@ -128,7 +129,7 @@ class Fixture(unittest.TestCase):
             json=json, time=time, started=time.monotonic(), repo=repo,
             env={'GITHUB_ACTIONS':'true'}, args=SimpleNamespace(regressions=True, regression_shard='d7'),
             migration_install_sql=lambda _: install,
-            verified_migration_sources=lambda _: copy.deepcopy(sources_182),
+            verified_migration_sources=lambda _: copy.deepcopy(sources_183),
             receipt={}, review_binding=None, passwords=[],
             pg_exit_evidence=lambda *_: {}, cid='pg', app_cid='app', socket_volume='tmpfs', label='test')
         exec(part(definitions), self.scope)
@@ -308,11 +309,11 @@ class Fixture(unittest.TestCase):
         self.assertEqual(result['error']['safeReason'], 'FIXTURE_IDENTITY_CHANGED')
         self.assertEqual(result['cleanup']['status'], 'UNKNOWN_REQUIRES_INSPECTION_NO_REPLAY')
 
-    def test_accepts_only_exact_reviewed_182_install(self):
+    def test_accepts_only_exact_reviewed_183_install(self):
         self.assertEqual(self.scope['REVIEW_MIGRATION'], '20270101031900_trusted_correction_review')
         self.assertEqual(self.scope['REVIEW_MIGRATION_SHA256'],
                          'c8590597a13a0a1fd57b2ecdf8e8d762dfbbc49473a3833f87dd9e5576d85773')
-        source_install, expected_sources = install_182, sources_182
+        source_install, expected_sources = install_183, sources_183
         for shard in ('d7', 'remaining'):
             with self.subTest(shard=shard):
                 self.reset_fixture()
@@ -333,27 +334,27 @@ class Fixture(unittest.TestCase):
                 self.assertEqual(self.scope['cleanup']['status'], 'PASS')
 
     def test_rejects_non_exact_or_forged_install_sources_before_create(self):
-        tampered_182 = parts_182[-1].replace('COMMIT;\n', 'COMMIT; \n', 1)
-        tampered_183 = part_183.replace('42','43',1)
-        forged_marker = parts_182[-1].replace('\\echo ', '\\echo  ', 1)
+        tampered_reviewed = parts_183[-2].replace('COMMIT;\n', 'COMMIT; \n', 1)
+        tampered_optional = part_184.replace('42','43',1)
+        forged_marker = parts_183[-2].replace('\\echo ', '\\echo  ', 1)
         cases = {
-            'missing': '\n'.join(parts_182[:-2] + parts_182[-1:]),
-            'reordered': '\n'.join(parts_182[:-2] + [parts_182[-1], parts_182[-2]]),
-            'duplicated': install_182 + '\n' + parts_182[-1],
-            'tampered-182': '\n'.join(parts_182[:-1] + [tampered_182]),
-            'tampered-183': install_183.replace(part_183, tampered_183),
-            'extra-prefix': 'SELECT 1;\n' + install_182,
-            'extra-between': install_182.replace('\n' + parts_182[1], '\nSELECT 1;\n' + parts_182[1], 1),
-            'extra-suffix': install_182 + '\nSELECT 1;',
-            'arbitrary-tail': install_182 + '\n\\echo 20270101140000_unreviewed\nSELECT 1;\n',
-            'renamed-tail': install_183.replace(optional_migration, '20990101130000_unreviewed', 1),
-            'forged-marker': '\n'.join(parts_182[:-1] + [forged_marker]),
-            'forged-inside-sql': install_183.replace(parts_182[0],
-                parts_182[0] + '\n\\echo ' + optional_migration + '\n', 1),
+            'missing': '\n'.join(parts_183[:-2] + parts_183[-1:]),
+            'reordered': '\n'.join(parts_183[:-2] + [parts_183[-1], parts_183[-2]]),
+            'duplicated': install_183 + '\n' + parts_183[-1],
+            'tampered-reviewed': '\n'.join(parts_183[:-2] + [tampered_reviewed, parts_183[-1]]),
+            'tampered-optional': install_184.replace(part_184, tampered_optional),
+            'extra-prefix': 'SELECT 1;\n' + install_183,
+            'extra-between': install_183.replace('\n' + parts_183[1], '\nSELECT 1;\n' + parts_183[1], 1),
+            'extra-suffix': install_183 + '\nSELECT 1;',
+            'arbitrary-tail': install_183 + '\n\\echo 20270101140000_unreviewed\nSELECT 1;\n',
+            'renamed-tail': install_184.replace(optional_migration, '20990101130000_unreviewed', 1),
+            'forged-marker': '\n'.join(parts_183[:-2] + [forged_marker, parts_183[-1]]),
+            'forged-inside-sql': install_184.replace(parts_183[0],
+                parts_183[0] + '\n\\echo ' + optional_migration + '\n', 1),
         }
-        self.assertNotEqual(tampered_182, parts_182[-1])
-        self.assertNotEqual(tampered_183, part_183)
-        self.assertNotEqual(forged_marker, parts_182[-1])
+        self.assertNotEqual(tampered_reviewed, parts_183[-2])
+        self.assertNotEqual(tampered_optional, part_184)
+        self.assertNotEqual(forged_marker, parts_183[-2])
         for label, value in cases.items():
             with self.subTest(label=label):
                 self.reset_fixture()
@@ -364,26 +365,26 @@ class Fixture(unittest.TestCase):
                 self.assertEqual(self.writes, [])
 
     def test_unapproved_tail_and_truncated_reviewed_source_are_both_rejected(self):
-        # The reviewed 182nd source cannot be omitted, even with its joining newline.
-        self.scope['migration_install_sql'] = lambda _: '\n'.join(parts_182[:-1])
+        # The reviewed 183rd source cannot be omitted, even with its joining newline.
+        self.scope['migration_install_sql'] = lambda _: '\n'.join(parts_183[:-1])
         with self.assertRaisesRegex(RuntimeError, '^REVIEW_INSTALL_SOURCE_REJECTED$'):
             exec(setup, self.scope)
         self.assertEqual(self.writes, [])
-        truncated_183 = install_183.replace('\n' + part_183, '')
-        self.assertEqual(truncated_183, install_182)
+        truncated_184 = install_184.replace('\n' + part_184, '')
+        self.assertEqual(truncated_184, install_183)
         cases = {
-            'unapproved-extra': install_183,
-            'entire-last-segment-and-join': truncated_183,
-            'reordered': '\n'.join(parts_183[:-2] + [parts_183[-1], parts_183[-2]]),
-            'tampered': install_183.replace(part_183, part_183.replace('42', '44', 1)),
-            'extra-suffix': install_183 + '\nSELECT 1;',
-            'extra-between': install_183.replace('\n' + parts_183[1],
-                '\nSELECT 1;\n' + parts_183[1], 1),
+            'unapproved-extra': install_184,
+            'entire-last-segment-and-join': truncated_184,
+            'reordered': '\n'.join(parts_184[:-2] + [parts_184[-1], parts_184[-2]]),
+            'tampered': install_184.replace(part_184, part_184.replace('42', '44', 1)),
+            'extra-suffix': install_184 + '\nSELECT 1;',
+            'extra-between': install_184.replace('\n' + parts_184[1],
+                '\nSELECT 1;\n' + parts_184[1], 1),
         }
         for label, value in cases.items():
             with self.subTest(label=label):
                 self.reset_fixture()
-                self.scope['verified_migration_sources'] = lambda _: copy.deepcopy(sources_183)
+                self.scope['verified_migration_sources'] = lambda _: copy.deepcopy(sources_184)
                 self.scope['migration_install_sql'] = lambda _, value=value: value
                 with self.assertRaisesRegex(RuntimeError, '^REVIEW_INSTALL_SOURCE_REJECTED$'):
                     exec(setup, self.scope)

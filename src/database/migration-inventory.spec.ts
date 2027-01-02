@@ -152,10 +152,24 @@ describe('reviewed migration inventory, without a database', () => {
   });
 
   function python(code: string) {
-    return spawnSync('python3', ['-B', '-c', code, scratch, resolve('test/helpers')], {
+    const result = spawnSync('python3', ['-B', '-c', code, scratch, resolve('test/helpers')], {
       encoding: 'utf8',
       timeout: 30_000,
     });
+    if (result.error) {
+      const { code: kind, errno } = result.error as NodeJS.ErrnoException;
+      const known = ['ENOENT', 'EACCES', 'EPERM', 'EAGAIN', 'ETIMEDOUT', 'ENOBUFS', 'ENOMEM'];
+      const failure = {
+        code: kind && known.includes(kind) ? kind : 'OTHER',
+        errno: typeof errno === 'number' ? errno : null,
+        signal: result.signal,
+        status: result.status,
+        hasStdout: Boolean(result.stdout),
+        hasStderr: Boolean(result.stderr),
+      };
+      process.stderr.write(`adapter-spawn ${JSON.stringify(failure)}\n`);
+    }
+    return result;
   }
 
   it('gives Python the identical validated sources and verifies the exact bytes before installation', () => {

@@ -96,8 +96,11 @@ describe('qualified correction installations, 169 to 173 only', () => {
       );
     });
     const live = inventory.currentMigrationInventory();
-    expect(live.count).toBe(182);
-    expect(live.migrations.at(-1)).toEqual(inventory.TRUSTED_CORRECTION_REVIEW_MIGRATION);
+    expect(live.count).toBe(183);
+    expect(live.migrations.slice(-2)).toEqual([
+      inventory.TRUSTED_CORRECTION_REVIEW_MIGRATION,
+      inventory.ACTIVITY_INITIATION_MODE_MIGRATION,
+    ]);
     expect(live.names.slice(173)).toEqual([
       '20261224120000_member_profile_optional',
       '20261224160000_member_login_protection',
@@ -108,6 +111,7 @@ describe('qualified correction installations, 169 to 173 only', () => {
       '20261231140000_ordinary_settlement_withdrawal',
       '20270101031800_completed_correction_steps',
       '20270101031900_trusted_correction_review',
+      '20270101133500_activity_initiation_mode',
     ]);
     expect(() => compileCorrectionUpgrade({ identity, previous })).toThrow(
       'R5_UNREVIEWED_UPGRADE_PATH',
