@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:2eb52ff5f406c4116835d4d41c90a8d41e2599c7c9cc973c68376b5fb60869dc
+// inputDigest: sha256:6cd89448a05564f9ebffab42b6371fdc3d56407ea584a3355fa288d1f4b5eb42
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmEffectiveDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, EffectiveComparisonDto, EffectiveOverviewDto, EffectivePreviewDto, EffectiveReceiptDto, EffectiveSessionDto, EffectiveTargetDto, EffectiveTargetsDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, ScheduleEditDto, ScheduleRootEditDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -441,10 +441,6 @@ export interface AdminActivityContributionPolicySelectionValueDto {
 }
 
 export interface AdminActivityFeedbackListItemDto {
-  "memberNo": string;
-  "realName": string;
-  "nickname": string | null;
-  "label": string;
   "rating": number;
   "comment": string | null;
   "createdAt": string;

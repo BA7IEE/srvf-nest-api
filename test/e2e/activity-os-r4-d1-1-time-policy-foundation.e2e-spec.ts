@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { timeLedgerFixtureTriggerSql } from '../setup/time-ledger-fixture-cleanup';
 import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
@@ -33,9 +34,7 @@ function raw(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-qtA',

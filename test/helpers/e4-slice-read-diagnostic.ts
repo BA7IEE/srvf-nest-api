@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { writeSync } from 'node:fs';
@@ -686,8 +687,7 @@ export class E4SliceReadDiagnostic {
               await runFile(
                 'docker',
                 [
-                  'exec',
-                  'u-nest-api-postgres',
+                  ...postgresExec('postgres', false),
                   'psql',
                   '-U',
                   'postgres',

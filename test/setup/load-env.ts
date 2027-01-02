@@ -1,7 +1,9 @@
-import { config as loadDotenv } from 'dotenv';
+import { parse } from 'dotenv';
+import { readFileSync } from 'node:fs';
 import * as path from 'path';
-import { applyTestDbDerivation } from './worktree-db';
+import { applyTestDbDerivation, deriveTemplateTestDbName } from './worktree-db';
 
+import { assertInstanceUrl, isolatedUrl, runtimeTarget, verifyTestPostgres } from './test-postgres';
 const ENV_TEST_PATH = path.resolve(__dirname, '../../.env.test');
 
 // 双层加载:
@@ -9,20 +11,30 @@ const ENV_TEST_PATH = path.resolve(__dirname, '../../.env.test');
 // - Jest setupFiles 在每个 worker 进程入口再调用一次,因为 Jest 30 的 globalSetup 改动 process.env
 //   不会传给 worker(worker 自带一份干净 env)。
 //
-// override:true 强制覆盖 shell 已 export 的同名变量,避免开发者本地
-// `export DATABASE_URL=...` 污染测试库目标。
-// quiet:true 关闭 dotenv 17 默认的提示横幅(◇ injected env / tip 广告字符串),
-// 让 jest 输出干净。
+// Parse into a private object, reject routing overrides before applying any value.
 export function loadTestEnv(): void {
-  const result = loadDotenv({ path: ENV_TEST_PATH, override: true, quiet: true });
-  if (result.error) {
-    throw new Error(
-      `加载 .env.test 失败,期望路径: ${ENV_TEST_PATH}\n原始错误: ${result.error.message}`,
-    );
+  const target = runtimeTarget();
+  const parsed = parse(readFileSync(ENV_TEST_PATH));
+  if (
+    Object.keys(parsed).some((key) =>
+      /^(HOME$|PATH$|DOCKER_|PG[A-Z]|POSTGRES_|SRVF_|GITHUB_|RUNNER_|CI$|JEST_|DIRECT_URL|SHADOW_DATABASE_URL)/i.test(
+        key,
+      ),
+    )
+  )
+    throw new Error('测试配置不得覆盖运行范围或目标');
+  const port = verifyTestPostgres(target);
+  if (!parsed.DATABASE_URL) throw new Error('缺少测试库模板');
+  if (port) {
+    if (process.env.DATABASE_URL !== undefined) {
+      const prior = new URL(process.env.DATABASE_URL).pathname.slice(1);
+      const template = deriveTemplateTestDbName();
+      if (prior !== template && !new RegExp('^' + template + '_w[1-9][0-9]?$').test(prior))
+        throw new Error('已有连接不在专库内');
+      assertInstanceUrl(process.env.DATABASE_URL, port, prior);
+    }
+    parsed.DATABASE_URL = isolatedUrl(parsed.DATABASE_URL, port);
   }
-  // linked worktree 内把库名派生为 app_test_<slug>_<hash6>,并行 lane 的 e2e 互不打架;
-  // 主仓零变化。派生用的是 deriveTestDbName(),而 test-db.ts 的 assertTestDatabaseUrl
-  // 拿**同一个函数**算预期值并逐字比对 —— 两侧共用一个真源,不可能各自漂移
-  // (旧口径「派生名仍含 app_test 子串所以断言原样生效」已作废:子串不再是判据)。
+  Object.assign(process.env, parsed);
   applyTestDbDerivation();
 }

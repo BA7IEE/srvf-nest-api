@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -45,9 +46,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(target()),
       'psql',
       '--no-psqlrc',
       '-qtA',
@@ -66,9 +65,7 @@ function sqlFailure(statement: string): string {
   const result = spawnSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(target()),
       'psql',
       '--no-psqlrc',
       '-qtA',
@@ -92,9 +89,13 @@ function quote(value: string): string {
 function recreate(): void {
   const database = target();
   dropWorkerDatabase(WORKER);
-  execFileSync('docker', ['exec', 'u-nest-api-postgres', 'createdb', '-U', 'postgres', database], {
-    stdio: 'pipe',
-  });
+  execFileSync(
+    'docker',
+    [...postgresExec(database, false), 'createdb', '-U', 'postgres', database],
+    {
+      stdio: 'pipe',
+    },
+  );
   if (sql('SELECT current_database()') !== database) {
     throw new Error('D8-1 migration connected target mismatch');
   }

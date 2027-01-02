@@ -1,4 +1,6 @@
 import { Prisma } from '@prisma/client';
+import { r5CiTestDatabaseUrl } from '../setup/r5-ci-instance-scope';
+import { assertConnectedTestDatabase, assertTestDatabaseUrl } from '../setup/test-db';
 import { seedParticipationIdentity } from './registration-participation.fixture';
 
 type LedgerRow = {
@@ -158,4 +160,81 @@ export async function seedParticipationLedger(
     }
   }
   return batch;
+}
+
+const MILESTONE_TABLE = 'TeamJoinContributionMilestone';
+const MILESTONE_TRIGGER = 'team_join_milestone_no_truncate';
+
+/**
+ * Clear the Activity fixture rows created by seedParticipationLedger and the
+ * team-join contribution helpers in one guarded transaction.
+ *
+ * TRUNCATE "Activity" CASCADE required toggling every no-truncate trigger on
+ * the Activity graph before and after each test. That catalog DDL loop could
+ * exceed Prisma's 5s interactive transaction budget under CI load. These
+ * suites only populate the fixture-owned tables cleared below; deleting them
+ * child-first leaves the same empty state without touching unrelated
+ * time-ledger guards. Any unexpected Activity child row still fails the final
+ * DELETE on its foreign key instead of being left behind.
+ */
+export async function clearParticipationLedgerFixtures(
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  assertTestDatabaseUrl(r5CiTestDatabaseUrl());
+  await assertConnectedTestDatabase(tx);
+  const milestoneRows = await tx.$queryRaw<{ enabled: string | null }[]>`
+    SELECT t.tgenabled::text AS enabled
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    LEFT JOIN pg_trigger t ON t.tgrelid = c.oid
+      AND t.tgname = ${MILESTONE_TRIGGER} AND NOT t.tgisinternal
+    WHERE n.nspname = 'public' AND c.relname = ${MILESTONE_TABLE}
+  `;
+  let milestoneState: string | undefined;
+  if (milestoneRows.length > 0) {
+    const enabled = milestoneRows[0].enabled;
+    if (enabled === null) throw new Error('Expected fixture trigger is missing');
+    if (!['O', 'A', 'R', 'D'].includes(enabled)) throw new Error('Unknown fixture trigger state');
+    milestoneState = enabled;
+  }
+  if (milestoneState !== undefined) {
+    await tx.$executeRawUnsafe(
+      `ALTER TABLE "${MILESTONE_TABLE}" DISABLE TRIGGER "${MILESTONE_TRIGGER}"`,
+    );
+  }
+  await tx.$executeRawUnsafe('TRUNCATE TABLE "ParticipationLedgerEntry" RESTART IDENTITY CASCADE');
+  if (milestoneState !== undefined) {
+    const clause =
+      milestoneState === 'D'
+        ? 'DISABLE'
+        : milestoneState === 'A'
+          ? 'ENABLE ALWAYS'
+          : milestoneState === 'R'
+            ? 'ENABLE REPLICA'
+            : 'ENABLE';
+    await tx.$executeRawUnsafe(
+      `ALTER TABLE "${MILESTONE_TABLE}" ${clause} TRIGGER "${MILESTONE_TRIGGER}"`,
+    );
+    const restored = await tx.$queryRaw<{ enabled: string }[]>`
+      SELECT t.tgenabled::text AS enabled
+      FROM pg_trigger t
+      JOIN pg_class c ON c.oid = t.tgrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relname = ${MILESTONE_TABLE}
+        AND t.tgname = ${MILESTONE_TRIGGER} AND NOT t.tgisinternal
+    `;
+    if (restored.length !== 1 || restored[0].enabled !== milestoneState) {
+      throw new Error('Fixture trigger restoration failed');
+    }
+  }
+  await tx.$executeRawUnsafe('TRUNCATE TABLE "insurance_eligibility_evidences"');
+  await tx.$executeRawUnsafe('DELETE FROM "ParticipantSettlementResultRevision"');
+  await tx.$executeRawUnsafe('DELETE FROM "ActivityParticipationIdentity"');
+  await tx.$executeRawUnsafe('DELETE FROM "ActivityRegistration"');
+  await tx.$executeRawUnsafe('DELETE FROM "ActivitySession"');
+  await tx.$executeRawUnsafe('DELETE FROM "LedgerPostingBatch"');
+  await tx.$executeRawUnsafe('DELETE FROM "AttendanceSettlementVersion"');
+  await tx.$executeRawUnsafe('DELETE FROM "AttendanceSettlementRun"');
+  await tx.$executeRawUnsafe('DELETE FROM "EvidenceSeal"');
+  await tx.$executeRawUnsafe('DELETE FROM "Activity"');
 }

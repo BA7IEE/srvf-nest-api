@@ -17,6 +17,7 @@ import type { Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
+import { captureCommand } from '../setup/postgres-subprocess';
 import {
   E4_D1_OFFLINE_SCENARIOS,
   E4_D1_SCOPE,
@@ -401,10 +402,12 @@ function readSafeJson(
 }
 
 function commandArguments(mode: E4D1EvidenceMode, scenario: string | null): string[] {
+  const isolated = process.env.SRVF_TEST_PG_ID !== undefined;
+  if (isolated && mode === 'EXECUTE') throw new E4D1EvidenceError('USAGE');
+  const command = captureCommand(isolated);
   if (mode === 'EXECUTE')
     return [
-      'exec',
-      'tsx',
+      ...command,
       'test/helpers/e4-d1-result-capture.ts',
       '--execute',
       '--scope',
@@ -412,7 +415,7 @@ function commandArguments(mode: E4D1EvidenceMode, scenario: string | null): stri
     ];
   if (scenario === null || !(E4_D1_OFFLINE_SCENARIOS as readonly string[]).includes(scenario))
     throw new E4D1EvidenceError('USAGE');
-  return ['exec', 'tsx', 'test/helpers/e4-d1-result-capture.ts', '--offline-scenario', scenario];
+  return [...command, 'test/helpers/e4-d1-result-capture.ts', '--offline-scenario', scenario];
 }
 
 function inputHashes(mode: E4D1EvidenceMode, scenario: string | null): E4D1EvidenceInputs {

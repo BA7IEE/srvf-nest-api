@@ -647,6 +647,28 @@ export class ActivityAllocationService {
       // 真相,否则已离队的人会被自动录取、占掉名额并被投影进 populationIncluded。
       // 锁序沿本模块既有次序 Activity → 报名头 / permanent identity → **Member** → capacity。
       if (!(await this.promotionCandidateStillLive(tx, candidate.memberId))) continue;
+      // 邀请直录释放时只恢复已锁定的同场同岗队首。资格和实占留给逐场批准。
+      if (
+        modeCode === 'first_come' &&
+        slot.allocationBatchId === null &&
+        slot.priorSourceCode === 'invitation'
+      ) {
+        if (hasActivityStarted(activity)) break;
+        const restored = await restoreReviewQueue(
+          tx,
+          activity,
+          input,
+          this.registrationAudit,
+          new Set([candidate.participationIdentityId]),
+        );
+        if (restored.length) {
+          await this.notifications.enqueueWaitlistPromotions(tx, {
+            activityTitle: activity.title,
+            promoted: restored,
+          });
+        }
+        continue;
+      }
       if (
         !(await this.qualificationEvaluator.meetsProfileRestrictions({
           tx,

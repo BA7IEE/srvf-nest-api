@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { Prisma, PrismaClient, type ActivitySettlementContributionRevision } from '@prisma/client';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -132,9 +133,7 @@ describe('E4 real evaluation JOIN key migration145', () => {
     const proc = spawnSync(
       'docker',
       [
-        'exec',
-        '-i',
-        'u-nest-api-postgres',
+        ...postgresExec(deriveTestDbName()),
         'psql',
         '-X',
         '-q',

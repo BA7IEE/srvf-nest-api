@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -40,9 +41,7 @@ function sql(statement: string) {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(target().database),
       'psql',
       '--no-psqlrc',
       '-qtA',
@@ -59,9 +58,13 @@ function sql(statement: string) {
 function recreate() {
   const { worker, database } = target();
   dropWorkerDatabase(worker);
-  execFileSync('docker', ['exec', 'u-nest-api-postgres', 'createdb', '-U', 'postgres', database], {
-    stdio: 'pipe',
-  });
+  execFileSync(
+    'docker',
+    [...postgresExec(database, false), 'createdb', '-U', 'postgres', database],
+    {
+      stdio: 'pipe',
+    },
+  );
 }
 function deploy(schema: string) {
   target();
